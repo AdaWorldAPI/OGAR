@@ -47,6 +47,15 @@
 //! because a vocabulary that must be switched on is one a caller can forget
 //! to switch on.
 //!
+//! **One exception, feature `r2il-84`.** r2sleigh's `R2ILOp` now declares 84
+//! opcodes: `BlockTransfer` after `Store`, and `Select` at the end. The
+//! feature numbers this table like that enum. It is off by default because
+//! inserting `BlockTransfer` moves every opcode from `Fence` on, and the whole
+//! fold band (`0xE2..=0xED` becomes `0xE4..=0xEF`), so a body encoded under
+//! the default numbering would decode to different opcodes without an error.
+//! The default build's drift test accepts exactly this known pair and fails
+//! on any other change.
+//!
 //! # The domain floor is not negotiable
 //!
 //! `ogar-loco` reserves `FnIndex < DOMAIN_FLOOR` (0x90) for its shared
@@ -90,7 +99,11 @@ use ogar_loco::{Call, FnIndex, LaneShape, VALUE_SLAB_LEN, Vocabulary, call_in_sl
 pub const R2IL_BASE: u8 = ogar_loco::DOMAIN_FLOOR;
 
 /// How many R2IL opcodes this table covers.
+#[cfg(not(feature = "r2il-84"))]
 pub const R2IL_OPS: usize = 82;
+/// How many R2IL opcodes this table covers (r2il's current enum).
+#[cfg(feature = "r2il-84")]
+pub const R2IL_OPS: usize = 84;
 
 /// One R2IL opcode, as its `ogar-loco` function index.
 ///
@@ -110,6 +123,8 @@ impl R2ILFn {
         "Copy",
         "Load",
         "Store",
+        #[cfg(feature = "r2il-84")]
+        "BlockTransfer",
         "Fence",
         "LoadLinked",
         "StoreConditional",
@@ -189,6 +204,8 @@ impl R2ILFn {
         "Cast",
         "Extract",
         "Insert",
+        #[cfg(feature = "r2il-84")]
+        "Select",
     ];
 
     /// The function index for opcode `ordinal`, or [`None`] past the table.
@@ -240,6 +257,11 @@ const ARITY: [Option<u8>; R2IL_OPS] = [
     Some(1),
     Some(1),
     Some(2),
+    // BlockTransfer: four Varnode inputs, but its `answer` output is present
+    // only for a scan or a compare, so whether it pushes is a per-site
+    // property no table can hold. Refused, like the variadic opcodes.
+    #[cfg(feature = "r2il-84")]
+    None,
     Some(0),
     Some(1),
     Some(2),
@@ -318,17 +340,102 @@ const ARITY: [Option<u8>; R2IL_OPS] = [
     Some(1),
     Some(1),
     Some(2),
+    Some(3),
+    // Select: cond, if_true, if_false.
+    #[cfg(feature = "r2il-84")]
     Some(3),
 ];
 
 /// Which opcodes push a result.
 const PUSHES: [bool; R2IL_OPS] = [
-    true, true, false, false, true, true, true, true, false, true, true, true, true, true, true,
-    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-    true, true, true, true, true, true, true, true, true, true, true, true, false, false, false,
-    false, false, false, true, true, true, true, true, true, true, true, true, true, true, true,
-    true, true, true, true, true, true, true, true, false, false, true, false, true, true, true,
-    true, true, true, true, true, true,
+    true,
+    true,
+    false,
+    // BlockTransfer: never read (its arity is refused); `false` keeps the slot.
+    #[cfg(feature = "r2il-84")]
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    // Select pushes `dst`.
+    #[cfg(feature = "r2il-84")]
+    true,
 ];
 
 // ── The fold extension band (0xE2..=0xED) ───────────────────────────────────
@@ -974,15 +1081,33 @@ mod tests {
              would otherwise pass vacuously",
             found.len()
         );
+        // Without `r2il-84` the table keeps the 82-opcode numbering. r2il's
+        // enum may then differ from it by exactly the known pair (BlockTransfer
+        // after Store, Select at the end); any other difference still fails.
+        #[cfg(not(feature = "r2il-84"))]
+        let expected: Vec<&str> = if found.len() == R2IL_OPS {
+            R2ILFn::MNEMONICS.to_vec()
+        } else {
+            eprintln!(
+                "note: r2il declares BlockTransfer and Select; this build keeps the \
+                 82-opcode numbering (feature `r2il-84` adopts them)"
+            );
+            let mut v = R2ILFn::MNEMONICS.to_vec();
+            v.insert(3, "BlockTransfer");
+            v.push("Select");
+            v
+        };
+        #[cfg(feature = "r2il-84")]
+        let expected: Vec<&str> = R2ILFn::MNEMONICS.to_vec();
         assert_eq!(
             found.len(),
-            R2IL_OPS,
-            "r2il declares {} opcodes, the table holds {R2IL_OPS}",
-            found.len()
+            expected.len(),
+            "r2il declares {} opcodes, the table expects {}",
+            found.len(),
+            expected.len()
         );
         assert_eq!(
-            found,
-            R2ILFn::MNEMONICS,
+            found, expected,
             "the table drifted from r2il's declaration order"
         );
     }
@@ -993,7 +1118,7 @@ mod tests {
         let last = R2ILFn::from_ordinal(R2IL_OPS - 1).unwrap();
         assert!(
             last.0.0 as usize <= 0xFF,
-            "82 opcodes from 0x90 must fit under 0xFF"
+            "the opcodes from 0x90 must fit under 0xFF"
         );
         // …and one past the end is not ours.
         assert!(R2ILFn::from_ordinal(R2IL_OPS).is_none());
@@ -1388,7 +1513,10 @@ mod tests {
     #[test]
     fn the_fold_band_starts_exactly_where_r2il_ends() {
         assert_eq!(FOLD_BASE, R2IL_BASE + R2IL_OPS as u8);
+        #[cfg(not(feature = "r2il-84"))]
         assert_eq!(FOLD_BASE, 0xE2);
+        #[cfg(feature = "r2il-84")]
+        assert_eq!(FOLD_BASE, 0xE4);
     }
 
     /// FAILS IF: the fold band's last byte overflows `u8`, or drifts from
@@ -1397,7 +1525,10 @@ mod tests {
     fn the_fold_band_fits_under_the_byte_ceiling() {
         let last = FoldFn::from_ordinal(FOLD_OPS - 1).unwrap();
         assert!(last.0.0 as usize <= 0xFF, "fold band must fit under 0xFF");
+        #[cfg(not(feature = "r2il-84"))]
         assert_eq!(last.0.0, 0xED, "BLEND must sit at the last fold byte");
+        #[cfg(feature = "r2il-84")]
+        assert_eq!(last.0.0, 0xEF, "BLEND must sit at the last fold byte");
     }
 
     /// FAILS IF: any of the three fold-band arrays drifts in length from the
@@ -1520,7 +1651,11 @@ mod tests {
     fn domain_name_now_answers_for_the_r2il_band_too() {
         let v = R2ILVocabulary;
         let load = R2ILFn::from_ordinal(1).unwrap().0; // "Load"
-        let int_equal = R2ILFn::from_ordinal(27).unwrap().0; // "IntEqual"
+        let int_equal_ordinal = R2ILFn::MNEMONICS
+            .iter()
+            .position(|m| *m == "IntEqual")
+            .unwrap();
+        let int_equal = R2ILFn::from_ordinal(int_equal_ordinal).unwrap().0;
         assert_eq!(v.domain_name(load), Some("Load"));
         assert_eq!(v.domain_name(int_equal), Some("IntEqual"));
     }
