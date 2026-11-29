@@ -664,11 +664,13 @@ mod tests {
             options: vec![],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "project".to_string(),
             options: vec![("class_name".to_string(), "\"Project\"".to_string())],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::HasMany,
             name: "time_entries".to_string(),
             options: vec![],
@@ -726,11 +728,13 @@ mod tests {
     fn work_package_schema_graph() -> ModelGraph {
         let mut m = Model::new("WorkPackage");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "project".to_string(),
             options: vec![],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::HasMany,
             name: "time_entries".to_string(),
             options: vec![],

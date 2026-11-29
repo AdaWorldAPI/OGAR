@@ -8,6 +8,14 @@ authors.workspace = true
 rust-version.workspace = true
 description = "Proxy glue: r2sleigh's R2IL opcode set as an ogar-loco Vocabulary, plus the masked lane projection that re-reads one body under any LaneShape without rebuilding it. Always-on — no feature gate, no optional dep."
 
+[features]
+# r2sleigh's R2ILOp gained BlockTransfer (declared 4th) and Select (last), 84
+# opcodes against this table's 82. Turning this on numbers the table like the
+# new enum, which moves every R2IL opcode from Fence on, and the whole fold
+# band, by one or two bytes. Off by default: a body encoded under the old
+# numbering would otherwise decode to different opcodes without an error.
+r2il-84 = []
+
 [dependencies]
 ogar-loco = { path = "../ogar-loco" }
 

@@ -100,8 +100,8 @@ impl Program {
                     n <= MAX_VALUES_PER_CALL,
                     "validated body_refs exceeds a call"
                 );
-                for slot in 0..n {
-                    let idx = usize::from(call.values[slot]);
+                for &value in &call.values[..n] {
+                    let idx = usize::from(value);
                     if idx == 0 || idx >= self.functions.len() {
                         return false;
                     }

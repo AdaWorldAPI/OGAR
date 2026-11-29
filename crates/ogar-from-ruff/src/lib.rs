@@ -974,6 +974,7 @@ mod tests {
     fn mk_model() -> Model {
         let mut m = Model::new("WorkPackage");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "project".to_string(),
             options: vec![
@@ -983,11 +984,13 @@ mod tests {
             ],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::HasMany,
             name: "time_entries".to_string(),
             options: vec![("dependent".to_string(), ":delete_all".to_string())],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::AcceptsNestedAttributesFor,
             name: "comments".to_string(),
             options: vec![],
@@ -1217,11 +1220,13 @@ mod tests {
     fn mk_rails_schema_model() -> Model {
         let mut m = Model::new("WorkPackage");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "project".to_string(),
             options: vec![],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::HasMany,
             name: "time_entries".to_string(),
             options: vec![],
@@ -1315,6 +1320,7 @@ mod tests {
     fn lift_model_ruby_fk_deduped_by_explicit_foreign_key() {
         let mut m = Model::new("Comment");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "author".to_string(),
             options: vec![("foreign_key".to_string(), "\"user_id\"".to_string())],
