@@ -47,14 +47,16 @@
 //! because a vocabulary that must be switched on is one a caller can forget
 //! to switch on.
 //!
-//! **One exception, feature `r2il-84`.** r2sleigh's `R2ILOp` now declares 84
-//! opcodes: `BlockTransfer` after `Store`, and `Select` at the end. The
-//! feature numbers this table like that enum. It is off by default because
-//! inserting `BlockTransfer` moves every opcode from `Fence` on, and the whole
-//! fold band (`0xE2..=0xED` becomes `0xE4..=0xEF`), so a body encoded under
-//! the default numbering would decode to different opcodes without an error.
-//! The default build's drift test accepts exactly this known pair and fails
-//! on any other change.
+//! **One exception, feature `r2il-86`.** r2sleigh's `R2ILOp` (upstream
+//! master) now declares 86 opcodes: `BlockTransfer` after `Store`,
+//! `ClearExclusive` after `Fence`, `AtomicCAS` renamed `Atomic` (a fetch
+//! operation or a compare-exchange), `IndivisibleAccess` after it, and `Select`
+//! at the end. The feature numbers this table like that enum. It is off by
+//! default because the insertions move every opcode from `Fence` on, and the
+//! whole fold band (`0xE2..=0xED` becomes `0xE6..=0xF1`), so a body encoded
+//! under the default numbering would decode to different opcodes without an
+//! error. The default build's drift test accepts exactly this known difference
+//! and fails on any other change.
 //!
 //! # The domain floor is not negotiable
 //!
@@ -99,11 +101,11 @@ use ogar_loco::{Call, FnIndex, LaneShape, VALUE_SLAB_LEN, Vocabulary, call_in_sl
 pub const R2IL_BASE: u8 = ogar_loco::DOMAIN_FLOOR;
 
 /// How many R2IL opcodes this table covers.
-#[cfg(not(feature = "r2il-84"))]
+#[cfg(not(feature = "r2il-86"))]
 pub const R2IL_OPS: usize = 82;
 /// How many R2IL opcodes this table covers (r2il's current enum).
-#[cfg(feature = "r2il-84")]
-pub const R2IL_OPS: usize = 84;
+#[cfg(feature = "r2il-86")]
+pub const R2IL_OPS: usize = 86;
 
 /// One R2IL opcode, as its `ogar-loco` function index.
 ///
@@ -123,12 +125,19 @@ impl R2ILFn {
         "Copy",
         "Load",
         "Store",
-        #[cfg(feature = "r2il-84")]
+        #[cfg(feature = "r2il-86")]
         "BlockTransfer",
         "Fence",
+        #[cfg(feature = "r2il-86")]
+        "ClearExclusive",
         "LoadLinked",
         "StoreConditional",
+        #[cfg(not(feature = "r2il-86"))]
         "AtomicCAS",
+        #[cfg(feature = "r2il-86")]
+        "Atomic",
+        #[cfg(feature = "r2il-86")]
+        "IndivisibleAccess",
         "LoadGuarded",
         "StoreGuarded",
         "IntAdd",
@@ -204,7 +213,7 @@ impl R2ILFn {
         "Cast",
         "Extract",
         "Insert",
-        #[cfg(feature = "r2il-84")]
+        #[cfg(feature = "r2il-86")]
         "Select",
     ];
 
@@ -260,12 +269,23 @@ const ARITY: [Option<u8>; R2IL_OPS] = [
     // BlockTransfer: four Varnode inputs, but its `answer` output is present
     // only for a scan or a compare, so whether it pushes is a per-site
     // property no table can hold. Refused, like the variadic opcodes.
-    #[cfg(feature = "r2il-84")]
+    #[cfg(feature = "r2il-86")]
     None,
+    Some(0),
+    // ClearExclusive: no operands.
+    #[cfg(feature = "r2il-86")]
     Some(0),
     Some(1),
     Some(2),
+    #[cfg(not(feature = "r2il-86"))]
     Some(3),
+    // Atomic: a fetch operation or a compare-exchange, so its operand count is
+    // per site. Refused, like the variadic opcodes.
+    #[cfg(feature = "r2il-86")]
+    None,
+    // IndivisibleAccess: no operands.
+    #[cfg(feature = "r2il-86")]
+    Some(0),
     Some(2),
     Some(3),
     Some(2),
@@ -342,7 +362,7 @@ const ARITY: [Option<u8>; R2IL_OPS] = [
     Some(2),
     Some(3),
     // Select: cond, if_true, if_false.
-    #[cfg(feature = "r2il-84")]
+    #[cfg(feature = "r2il-86")]
     Some(3),
 ];
 
@@ -352,12 +372,22 @@ const PUSHES: [bool; R2IL_OPS] = [
     true,
     false,
     // BlockTransfer: never read (its arity is refused); `false` keeps the slot.
-    #[cfg(feature = "r2il-84")]
+    #[cfg(feature = "r2il-86")]
     false,
     false,
+    // ClearExclusive pushes nothing.
+    #[cfg(feature = "r2il-86")]
+    false,
     true,
     true,
+    #[cfg(not(feature = "r2il-86"))]
     true,
+    // Atomic: never read (its arity is refused).
+    #[cfg(feature = "r2il-86")]
+    false,
+    // IndivisibleAccess: a marker, pushes nothing.
+    #[cfg(feature = "r2il-86")]
+    false,
     true,
     false,
     true,
@@ -434,7 +464,7 @@ const PUSHES: [bool; R2IL_OPS] = [
     true,
     true,
     // Select pushes `dst`.
-    #[cfg(feature = "r2il-84")]
+    #[cfg(feature = "r2il-86")]
     true,
 ];
 
@@ -1081,23 +1111,33 @@ mod tests {
              would otherwise pass vacuously",
             found.len()
         );
-        // Without `r2il-84` the table keeps the 82-opcode numbering. r2il's
-        // enum may then differ from it by exactly the known pair (BlockTransfer
-        // after Store, Select at the end); any other difference still fails.
-        #[cfg(not(feature = "r2il-84"))]
+        // Without `r2il-86` the table keeps the 82-opcode numbering. r2il's
+        // enum may then differ from it by exactly the known edits below (the
+        // upstream 86-opcode list); any other difference still fails.
+        #[cfg(not(feature = "r2il-86"))]
         let expected: Vec<&str> = if found.len() == R2IL_OPS {
             R2ILFn::MNEMONICS.to_vec()
         } else {
             eprintln!(
-                "note: r2il declares BlockTransfer and Select; this build keeps the \
-                 82-opcode numbering (feature `r2il-84` adopts them)"
+                "note: r2il declares the 86-opcode set; this build keeps the \
+                 82-opcode numbering (feature `r2il-86` adopts it)"
             );
-            let mut v = R2ILFn::MNEMONICS.to_vec();
-            v.insert(3, "BlockTransfer");
+            let mut v: Vec<&str> = Vec::new();
+            for m in R2ILFn::MNEMONICS {
+                match m {
+                    "AtomicCAS" => v.extend(["Atomic", "IndivisibleAccess"]),
+                    _ => v.push(m),
+                }
+                match m {
+                    "Store" => v.push("BlockTransfer"),
+                    "Fence" => v.push("ClearExclusive"),
+                    _ => {}
+                }
+            }
             v.push("Select");
             v
         };
-        #[cfg(feature = "r2il-84")]
+        #[cfg(feature = "r2il-86")]
         let expected: Vec<&str> = R2ILFn::MNEMONICS.to_vec();
         assert_eq!(
             found.len(),
@@ -1513,10 +1553,10 @@ mod tests {
     #[test]
     fn the_fold_band_starts_exactly_where_r2il_ends() {
         assert_eq!(FOLD_BASE, R2IL_BASE + R2IL_OPS as u8);
-        #[cfg(not(feature = "r2il-84"))]
+        #[cfg(not(feature = "r2il-86"))]
         assert_eq!(FOLD_BASE, 0xE2);
-        #[cfg(feature = "r2il-84")]
-        assert_eq!(FOLD_BASE, 0xE4);
+        #[cfg(feature = "r2il-86")]
+        assert_eq!(FOLD_BASE, 0xE6);
     }
 
     /// FAILS IF: the fold band's last byte overflows `u8`, or drifts from
@@ -1525,10 +1565,10 @@ mod tests {
     fn the_fold_band_fits_under_the_byte_ceiling() {
         let last = FoldFn::from_ordinal(FOLD_OPS - 1).unwrap();
         assert!(last.0.0 as usize <= 0xFF, "fold band must fit under 0xFF");
-        #[cfg(not(feature = "r2il-84"))]
+        #[cfg(not(feature = "r2il-86"))]
         assert_eq!(last.0.0, 0xED, "BLEND must sit at the last fold byte");
-        #[cfg(feature = "r2il-84")]
-        assert_eq!(last.0.0, 0xEF, "BLEND must sit at the last fold byte");
+        #[cfg(feature = "r2il-86")]
+        assert_eq!(last.0.0, 0xF1, "BLEND must sit at the last fold byte");
     }
 
     /// FAILS IF: any of the three fold-band arrays drifts in length from the
