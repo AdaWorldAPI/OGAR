@@ -1,7 +1,7 @@
 //! The OGIT tables HIRO validates against, and the Ontology cache.
 //!
 //! [`OgitTables`] reads an OGIT tree once, through OGAR's own reader
-//! ([`parse_all`], [`parse_verb`]), into five tables. Every row is addressed
+//! ([`parse_file`], [`parse_verb`]), into five tables. Every row is addressed
 //! by a `u16`, and every column is a `u32` lane lent as a slice
 //! ([`OgitTables::lane`]), so a mask executor can read it without a copy.
 //!
@@ -14,9 +14,6 @@
 //! | [`Table::Allowed`] | `ogit:allowed` tuple | src, verb, dst | src, verb, dst |
 //!
 //! - **Ids are row ordinals**, so the same OGIT tree always gives the same ids.
-//!   A different tree can give the same id a different meaning, so an id kept
-//!   outside this process must be stored with [`OgitTables::tree`], and read
-//!   back only against tables whose tree is the same.
 //! - **A table past 65,536 rows is refused** ([`LoadError::TooManyRows`])
 //!   rather than given a wider index.
 //! - **Names stay on this side.** The tables keep each table's names for
@@ -29,22 +26,8 @@
 //! With the `ontology-cache` feature, `load_registry` is the Ontology cache
 //! itself: lance-graph-ontology's `OntologyRegistry`, loaded from the same tree
 //! and used as it is. It holds identity only, and only for names with a
-//! domain; these tables hold the rest.
-//!
-//! With the `quack` feature, `OgitBinder` is a Quack `Binder` over the
-//! tables: names are resolved to ids once, at bind time, and a query bound
-//! under one OGIT tree is refused against another. `Validator` is the Java
-//! OGIT validator's structural checks over the same tables.
-//!
-//! `TypeRows` (also `quack`) counts the rows per type of `type_attr` and
-//! `allowed` with Quack's `count_by` and keeps them as `[start, end)` ranges;
-//! the validator reads only the written type's rows through it.
-//!
-//! `OgitEdges` (always built) answers whether one `(src, verb, dst)` is an
-//! allowed edge by binary search over the sorted `allowed` lanes, allocating
-//! nothing, and only against the tree it was built from.
-//!
-//! The plan is bardioc's `ONTOLOGY_CACHE_INTEGRATION_PLAN.md`.
+//! domain; these tables hold the rest. The plan is bardioc's
+//! `ONTOLOGY_CACHE_INTEGRATION_PLAN.md`.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -53,23 +36,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ogar_from_schema::sgo::parse_verb;
-use ogar_from_schema::ttl::parse_all;
+use ogar_from_schema::ttl::parse_file;
 use ogar_from_schema::{EntityDecl, TtlDeclaration};
-
-#[cfg(feature = "quack")]
-mod binder;
-mod edges;
-#[cfg(feature = "quack")]
-mod rows;
-#[cfg(feature = "quack")]
-mod validator;
-#[cfg(feature = "quack")]
-pub use binder::OgitBinder;
-pub use edges::{EdgeError, OgitEdges};
-#[cfg(feature = "quack")]
-pub use rows::{TypeRows, TypeRowsError};
-#[cfg(feature = "quack")]
-pub use validator::{SYSTEM_KEYS, Validator, ValidatorError, Violation, is_system_key};
 
 /// The most rows a `u16` row address can reach.
 pub const MAX_ROWS: usize = 1 << 16;
@@ -160,59 +128,6 @@ pub struct Unresolved {
     pub name: String,
 }
 
-/// Which OGIT tree a set of tables was read from: the git commit its
-/// checkout is at, when that can be read.
-///
-/// It names the commit, not the working tree: uncommitted edits to the files
-/// do not change it. It is read from `.git` without running git, so a tree
-/// that is not a checkout (an export, a tarball) has none.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct TreeId {
-    commit: Option<String>,
-}
-
-impl TreeId {
-    /// The tree at `root`, which is unknown rather than an error when its
-    /// commit cannot be read.
-    #[must_use]
-    pub fn of(root: &Path) -> Self {
-        Self {
-            commit: checkout_commit(root),
-        }
-    }
-
-    /// The checkout's commit as lowercase hex, if it was read.
-    #[must_use]
-    pub fn commit(&self) -> Option<&str> {
-        self.commit.as_deref()
-    }
-}
-
-/// What an id or a literal code is an ordinal of: the checkout's commit and
-/// the name-to-id mapping the tables were loaded with.
-///
-/// The commit alone does not do: [`TreeId`] ignores uncommitted edits, yet
-/// ids are row ordinals of the files as read, so an edit that adds a name
-/// shifts ids under an unchanged commit. The digest is
-/// [`OgitTables::codes_digest`]. A tree whose commit could not be read cannot
-/// be vouched for: it has no witness ([`OgitTables::witness`]), and a held
-/// witness is never admitted against it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OgitWitness {
-    tree: TreeId,
-    codes: u64,
-}
-
-impl OgitWitness {
-    /// Whether `tables` are the tree and name-to-id mapping this witness was
-    /// taken from. Allocation-free.
-    #[must_use]
-    pub fn admits(&self, tables: &OgitTables) -> bool {
-        let tree = tables.tree();
-        tree.commit().is_some() && *tree == self.tree && tables.codes_digest() == self.codes
-    }
-}
-
 /// Why [`OgitTables::load`] failed.
 #[derive(Debug)]
 pub enum LoadError {
@@ -281,30 +196,6 @@ impl Names {
     }
 }
 
-/// FNV-1a, 64 bit: a deterministic hash with no dependency.
-fn fnv1a(mut h: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
-}
-
-/// Hashes every name a literal code resolves through, in id order, with a
-/// separator after each name and after each table.
-fn codes_digest(domains: &[String], types: &Names, attrs: &Names, verbs: &Names) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325;
-    let tables: [&[String]; 4] = [domains, &types.names, &attrs.names, &verbs.names];
-    for names in tables {
-        for name in names {
-            h = fnv1a(h, name.as_bytes());
-            h = fnv1a(h, &[0x00]);
-        }
-        h = fnv1a(h, &[0xff]);
-    }
-    h
-}
-
 /// The five OGIT tables, read once from an OGIT tree.
 #[derive(Debug, PartialEq, Eq)]
 pub struct OgitTables {
@@ -324,8 +215,6 @@ pub struct OgitTables {
     rejected: Vec<String>,
     duplicates: Vec<String>,
     unresolved: Vec<Unresolved>,
-    tree: TreeId,
-    codes: u64,
 }
 
 impl OgitTables {
@@ -333,8 +222,6 @@ impl OgitTables {
     ///
     /// A file declares what its directory says: `entities/`, `verbs/` or
     /// `attributes/`, in any letter case. Other `.ttl` files are not read.
-    /// An `entities/` file's attribute declarations are read too; every
-    /// subject in a file counts.
     ///
     /// # Errors
     /// [`LoadError::Io`] if the tree does not read, and
@@ -357,20 +244,17 @@ impl OgitTables {
                     }
                     None => false,
                 },
-                Kind::Entity | Kind::Attribute => {
-                    // A file may declare more than one subject; an entity
-                    // file can carry its own attributes.
-                    let mut any = false;
-                    for decl in parse_all(&src) {
-                        match (kind, decl) {
-                            (Kind::Entity, TtlDeclaration::Entity(e)) => entities.push(e),
-                            (_, TtlDeclaration::DatatypeAttribute(a)) => attributes.push(a.curie),
-                            _ => continue,
-                        }
-                        any = true;
+                Kind::Entity | Kind::Attribute => match (kind, parse_file(&src)) {
+                    (Kind::Entity, Some(TtlDeclaration::Entity(e))) => {
+                        entities.push(e);
+                        true
                     }
-                    any
-                }
+                    (Kind::Attribute, Some(TtlDeclaration::DatatypeAttribute(a))) => {
+                        attributes.push(a.curie);
+                        true
+                    }
+                    _ => false,
+                },
             };
             if !accepted {
                 rejected.push(relative(root, &path));
@@ -460,8 +344,6 @@ impl OgitTables {
         check(Table::TypeAttr, type_attr_type.len())?;
         check(Table::Allowed, allowed.len())?;
 
-        let codes = codes_digest(&domains, &types, &attributes, &verbs);
-
         Ok(OgitTables {
             domains,
             types,
@@ -479,37 +361,7 @@ impl OgitTables {
             rejected,
             duplicates,
             unresolved,
-            tree: TreeId::of(root),
-            codes,
         })
-    }
-
-    /// A digest of the name-to-id mapping these tables were loaded with: the
-    /// domain, type, attribute and verb names in id order.
-    ///
-    /// Two loads give the same value iff every type, attribute, verb and
-    /// domain name has the same id in both. Unlike [`OgitTables::tree`], it
-    /// sees uncommitted edits to the checkout that renumber rows.
-    #[must_use]
-    pub fn codes_digest(&self) -> u64 {
-        self.codes
-    }
-
-    /// The witness of these tables' code space, or `None` when their tree's
-    /// commit could not be read and they cannot be vouched for.
-    #[must_use]
-    pub fn witness(&self) -> Option<OgitWitness> {
-        self.tree.commit().is_some().then(|| OgitWitness {
-            tree: self.tree.clone(),
-            codes: self.codes,
-        })
-    }
-
-    /// The tree these tables were read from. Ids are row ordinals of that
-    /// tree: store it with any id kept outside this process.
-    #[must_use]
-    pub fn tree(&self) -> &TreeId {
-        &self.tree
     }
 
     /// How many rows `table` has.
@@ -695,48 +547,6 @@ fn ttl_files(root: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// The commit a checkout at `root` is on, from `.git` alone: `HEAD`, then the
-/// ref it names in the gitdir, the common dir (a worktree) or `packed-refs`.
-/// `.git` may be a file pointing at the gitdir (a submodule or worktree).
-fn checkout_commit(root: &Path) -> Option<String> {
-    let dot_git = root.join(".git");
-    let gitdir = if dot_git.is_file() {
-        let text = fs::read_to_string(&dot_git).ok()?;
-        root.join(text.trim().strip_prefix("gitdir:")?.trim())
-    } else {
-        dot_git
-    };
-    let text = fs::read_to_string(gitdir.join("HEAD")).ok()?;
-    let text = text.trim();
-    let Some(name) = text.strip_prefix("ref:").map(str::trim) else {
-        return hex_commit(text);
-    };
-    // A worktree keeps its refs in the common dir its gitdir points at.
-    let common = fs::read_to_string(gitdir.join("commondir"))
-        .ok()
-        .map(|c| gitdir.join(c.trim()));
-    [Some(&gitdir), common.as_ref()]
-        .into_iter()
-        .flatten()
-        .find_map(|dir| {
-            let loose = fs::read_to_string(dir.join(name)).ok();
-            let packed = || {
-                let packed = fs::read_to_string(dir.join("packed-refs")).ok()?;
-                packed.lines().find_map(|l| {
-                    let (sha, r) = l.split_once(' ')?;
-                    (r == name).then(|| sha.to_owned())
-                })
-            };
-            hex_commit(loose.or_else(packed)?.trim())
-        })
-}
-
-/// `s` as a commit id (40 or 64 hex digits), lowercased.
-fn hex_commit(s: &str) -> Option<String> {
-    ((s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| s.to_ascii_lowercase())
-}
-
 fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
@@ -816,29 +626,6 @@ mod tests {
     }
 
     #[test]
-    fn the_codes_digest_follows_the_name_to_id_mapping() {
-        let d = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-        let n = |s: &[&str]| Names::new(d(s));
-        let base = codes_digest(&d(&["", "A"]), &n(&["x", "y"]), &n(&["a"]), &n(&["v"]));
-        let same = codes_digest(&d(&["", "A"]), &n(&["x", "y"]), &n(&["a"]), &n(&["v"]));
-        let swapped = codes_digest(&d(&["", "A"]), &n(&["y", "x"]), &n(&["a"]), &n(&["v"]));
-        let moved = codes_digest(&d(&["", "A"]), &n(&["x"]), &n(&["y", "a"]), &n(&["v"]));
-        assert_eq!(base, same);
-        assert_ne!(base, swapped);
-        assert_ne!(base, moved);
-    }
-
-    #[test]
-    fn two_loads_of_one_tree_share_a_codes_digest() {
-        let root = std::env::temp_dir().join(format!("ogar-digest-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        let (a, b) = (OgitTables::load(&root), OgitTables::load(&root));
-        let _ = fs::remove_dir_all(&root);
-        assert_eq!(a.unwrap().codes_digest(), b.unwrap().codes_digest());
-    }
-
-    #[test]
     fn domains_come_from_the_curie() {
         assert_eq!(domain_of("ogit.MARS:Machine"), "MARS");
         assert_eq!(domain_of("ogit.MARS.Application:class"), "MARS.Application");
@@ -861,75 +648,6 @@ mod tests {
             Some(Kind::Attribute)
         );
         assert_eq!(kind_of(Path::new("ogit.ttl")), None);
-    }
-
-    /// A scratch directory, removed when dropped.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("ogit-tree-{tag}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).unwrap();
-            Scratch(dir)
-        }
-
-        fn write(&self, path: &str, text: &str) {
-            let file = self.0.join(path);
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(file, text).unwrap();
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
-    const OTHER: &str = "fedcba9876543210fedcba9876543210fedcba98";
-
-    #[test]
-    fn a_detached_head_is_the_commit() {
-        let s = Scratch::new("detached");
-        s.write(".git/HEAD", &format!("{}\n", SHA.to_uppercase()));
-        assert_eq!(TreeId::of(&s.0).commit(), Some(SHA));
-    }
-
-    #[test]
-    fn a_head_ref_is_resolved_loose_then_packed() {
-        let s = Scratch::new("ref");
-        s.write(".git/HEAD", "ref: refs/heads/main\n");
-        s.write(
-            ".git/packed-refs",
-            &format!("# pack-refs\n{OTHER} refs/heads/other\n{SHA} refs/heads/main\n"),
-        );
-        assert_eq!(TreeId::of(&s.0).commit(), Some(SHA));
-        s.write(".git/refs/heads/main", &format!("{OTHER}\n"));
-        assert_eq!(TreeId::of(&s.0).commit(), Some(OTHER), "a loose ref wins");
-    }
-
-    #[test]
-    fn a_git_file_points_at_the_gitdir_and_a_worktree_at_its_common_dir() {
-        let s = Scratch::new("gitfile");
-        s.write("tree/.git", "gitdir: ../meta/worktrees/w\n");
-        s.write("meta/worktrees/w/HEAD", "ref: refs/heads/topic\n");
-        s.write("meta/worktrees/w/commondir", "../..\n");
-        s.write("meta/refs/heads/topic", &format!("{SHA}\n"));
-        assert_eq!(TreeId::of(&s.0.join("tree")).commit(), Some(SHA));
-    }
-
-    #[test]
-    fn an_unreadable_commit_is_unknown_not_an_error() {
-        let s = Scratch::new("unknown");
-        assert_eq!(TreeId::of(&s.0), TreeId::default(), "no .git");
-        s.write(".git/HEAD", "ref: refs/heads/gone\n");
-        assert_eq!(TreeId::of(&s.0).commit(), None, "ref with no file");
-        s.write(".git/HEAD", "not a commit\n");
-        assert_eq!(TreeId::of(&s.0).commit(), None);
-        s.write(".git/HEAD", &format!("{}zz\n", &SHA[..38]));
-        assert_eq!(TreeId::of(&s.0).commit(), None, "right length, not hex");
     }
 
     #[test]

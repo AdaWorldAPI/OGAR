@@ -51,6 +51,7 @@ fn timesheet_activity_graph() -> ModelGraph {
     // — backref `'activities'` is plural, so per SPEC-5 Part A's heuristic
     // this side (`TimesheetActivity.timesheet`) is `BelongsTo` `TimeSheet`.
     m.associations.push(AssocDecl {
+        option_splats: Vec::new(),
         kind: AssocKind::BelongsTo,
         name: "timesheet".to_string(),
         options: vec![("class_name".to_string(), "TimeSheet".to_string())],

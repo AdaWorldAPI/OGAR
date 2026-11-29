@@ -780,38 +780,23 @@ fn lift_attribute(a: &AttrDecl) -> Option<Attribute> {
 }
 
 /// Lift a Rails `enum :status, { open: 0, closed: 1 }` declaration
-/// to an OGAR [`EnumDecl`]. Returns `None` only for non-Enum
-/// [`AttrDecl`] kinds; an enum declaration is never dropped.
+/// to an OGAR [`EnumDecl`]. Returns `None` for non-Enum [`AttrDecl`]
+/// kinds.
 ///
-/// The ruby walker keeps the variant hash in `AttrDecl::options`, in
-/// source order. The mapping is:
-///
-/// - non-empty options, unique keys: [`EnumSource::Unlabeled`] with the
-///   keys in order. Rails declares no label, so none is synthesized, and
-///   the source integer (a physical id) is not carried.
-/// - a duplicate key: [`EnumSource::Invalid`] naming the first
-///   duplicated key, so the declaration stays visible and refusable.
-/// - empty options: [`EnumSource::Unresolved`]. The walker also yields
-///   empty options for the array form, a constant argument, and a
-///   missing argument, and cannot tell them apart; no values are claimed.
+/// `ruff_ruby_spo::walk` drops the variant-list hash on the floor
+/// (see the walker comment: "`enum :status, { active: 0 }` — 1 attr
+/// (skip Hash)"), so the lifted `EnumDecl::source` is always
+/// `EnumSource::Static(empty)` for Rails today. The column name is
+/// still useful — downstream consumers know "this column is
+/// enum-backed", even without the variant list. A future
+/// `ruff_ruby_spo` enrichment could pass the variants through
+/// `AttrDecl::options` and this lift would extend.
 fn lift_enum(a: &AttrDecl) -> Option<EnumDecl> {
     if !matches!(a.kind, AttrKind::Enum) {
         return None;
     }
     let mut out = EnumDecl::new(&a.name);
-    if a.options.is_empty() {
-        out.source = EnumSource::Unresolved("variant list not recovered by the Ruby walker".into());
-        return Some(out);
-    }
-    let mut keys: Vec<String> = Vec::with_capacity(a.options.len());
-    for (key, _source_integer) in &a.options {
-        if keys.iter().any(|seen| seen == key) {
-            out.source = EnumSource::Invalid(format!("duplicate enum key `{key}`"));
-            return Some(out);
-        }
-        keys.push(key.clone());
-    }
-    out.source = EnumSource::Unlabeled(keys);
+    out.source = EnumSource::Static(Vec::new());
     Some(out)
 }
 
@@ -974,6 +959,7 @@ mod tests {
     fn mk_model() -> Model {
         let mut m = Model::new("WorkPackage");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "project".to_string(),
             options: vec![
@@ -983,11 +969,13 @@ mod tests {
             ],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::HasMany,
             name: "time_entries".to_string(),
             options: vec![("dependent".to_string(), ":delete_all".to_string())],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::AcceptsNestedAttributesFor,
             name: "comments".to_string(),
             options: vec![],
@@ -1217,11 +1205,13 @@ mod tests {
     fn mk_rails_schema_model() -> Model {
         let mut m = Model::new("WorkPackage");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "project".to_string(),
             options: vec![],
         });
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::HasMany,
             name: "time_entries".to_string(),
             options: vec![],
@@ -1315,6 +1305,7 @@ mod tests {
     fn lift_model_ruby_fk_deduped_by_explicit_foreign_key() {
         let mut m = Model::new("Comment");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "author".to_string(),
             options: vec![("foreign_key".to_string(), "\"user_id\"".to_string())],
@@ -1494,18 +1485,6 @@ mod tests {
     }
 
     #[test]
-    fn lift_validates_with_names_the_validator_class() {
-        let v = lift_validation(&RuffValidation {
-            kind: ValidationKind::ValidatesWith,
-            target: "StateValidator".to_string(),
-            options: vec![("on".to_string(), ":create".to_string())],
-        })
-        .expect("validates_with is a constraint");
-        assert_eq!(v.target, "StateValidator");
-        assert_eq!(v.rule_source, "validates_with StateValidator, on: :create");
-    }
-
-    #[test]
     fn lift_validations_keeps_validates_drops_normalizes() {
         let class = lift_model(&mk_model());
         assert_eq!(class.validations.len(), 1);
@@ -1513,6 +1492,18 @@ mod tests {
         assert_eq!(v.target, "subject");
         assert!(v.rule_source.starts_with("validates subject"));
         assert!(v.rule_source.contains("presence: true"));
+    }
+
+    #[test]
+    fn lift_validates_with_keeps_the_validator_class() {
+        let v = RuffValidation {
+            kind: ValidationKind::ValidatesWith,
+            target: "StateValidator".to_string(),
+            options: vec![],
+        };
+        let lifted = lift_validation(&v).expect("validates_with is a constraint");
+        assert_eq!(lifted.target, "StateValidator");
+        assert_eq!(lifted.rule_source, "validates_with StateValidator");
     }
 
     #[test]
@@ -1607,136 +1598,12 @@ mod tests {
         // Enum lifts to enums slot only.
         assert_eq!(class.enums.len(), 1);
         assert_eq!(class.enums[0].column, "status");
-        // The fixture has no options (the walker's output for an enum whose
-        // variants it could not see), so the variant list is Unresolved. The
-        // variant-bearing case is pinned by the `lift_enum_*` tests below.
-        assert!(matches!(class.enums[0].source, EnumSource::Unresolved(_)));
+        assert!(matches!(class.enums[0].source, EnumSource::Static(ref v) if v.is_empty()));
         // Attribute lifts to attributes slot only — enum does NOT
         // double-emit.
         assert_eq!(class.attributes.len(), 1);
         assert_eq!(class.attributes[0].name, "age");
         assert!(!class.attributes.iter().any(|a| a.name == "status"));
-    }
-
-    fn enum_decl(name: &str, options: &[(&str, &str)]) -> AttrDecl {
-        AttrDecl {
-            kind: AttrKind::Enum,
-            name: name.to_string(),
-            options: options
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-        }
-    }
-
-    fn lifted_keys(a: &AttrDecl) -> Vec<String> {
-        match lift_enum(a).expect("enum lifts").source {
-            EnumSource::Unlabeled(v) => v,
-            other => panic!("expected Unlabeled, got {other:?}"),
-        }
-    }
-
-    /// `enum :status, { shipped: 3, cancelled: 7 }` keeps both keys in
-    /// declared order .
-    #[test]
-    fn lift_enum_keeps_variant_keys_in_declared_order() {
-        let a = enum_decl("status", &[("shipped", "3"), ("cancelled", "7")]);
-        assert_eq!(lifted_keys(&a), ["shipped", "cancelled"]);
-    }
-
-    /// Reordering the declarations changes the order, not the key set.
-    #[test]
-    fn lift_enum_reorder_changes_order_not_key_identity() {
-        let a = enum_decl("status", &[("shipped", "3"), ("cancelled", "7")]);
-        let b = enum_decl("status", &[("cancelled", "7"), ("shipped", "3")]);
-        assert_eq!(lifted_keys(&b), ["cancelled", "shipped"]);
-        let mut ka = lifted_keys(&a);
-        let mut kb = lifted_keys(&b);
-        ka.sort();
-        kb.sort();
-        assert_eq!(ka, kb);
-    }
-
-    /// Unlabeled carries only the keys; the Rails integers appear nowhere
-    /// in the lifted declaration.
-    #[test]
-    fn lift_enum_unlabeled_carries_keys_and_no_rails_integer() {
-        let a = enum_decl("status", &[("shipped", "3"), ("cancelled", "7")]);
-        let decl = lift_enum(&a).unwrap();
-        assert_eq!(
-            decl.source,
-            EnumSource::Unlabeled(vec!["shipped".to_string(), "cancelled".to_string()])
-        );
-        let dbg = format!("{decl:?}");
-        assert!(!dbg.contains('3') && !dbg.contains('7'), "{dbg}");
-    }
-
-    /// A duplicate key is kept as an observable `Invalid` declaration on the
-    /// class, never silently dropped and never collapsed.
-    #[test]
-    fn lift_enum_duplicate_key_is_kept_as_invalid() {
-        let a = enum_decl("status", &[("shipped", "3"), ("shipped", "7")]);
-        let decl = lift_enum(&a).expect("kept, not dropped");
-        match decl.source {
-            EnumSource::Invalid(ref why) => assert!(why.contains("shipped"), "{why}"),
-            other => panic!("expected Invalid, got {other:?}"),
-        }
-        let mut m = Model::new("Order");
-        m.attributes.push(a);
-        let class = lift_model(&m);
-        assert_eq!(class.enums.len(), 1);
-        assert!(matches!(class.enums[0].source, EnumSource::Invalid(_)));
-    }
-
-    /// Empty options (array form, constant argument, no variant argument)
-    /// are `Unresolved`: no values are claimed, and it is not a trusted
-    /// empty `Static` set.
-    #[test]
-    fn lift_enum_without_visible_variants_is_unresolved_not_static() {
-        let a = enum_decl("status", &[]);
-        let decl = lift_enum(&a).unwrap();
-        assert_eq!(decl.column, "status");
-        assert!(matches!(decl.source, EnumSource::Unresolved(_)));
-        assert!(!matches!(decl.source, EnumSource::Static(_)));
-    }
-
-    /// Unlabeled, Unresolved and Static(empty) are three distinct states.
-    #[test]
-    fn lift_enum_states_are_distinguishable() {
-        let unlabeled = lift_enum(&enum_decl("s", &[("a", "0")])).unwrap().source;
-        let unresolved = lift_enum(&enum_decl("s", &[])).unwrap().source;
-        let static_empty = EnumSource::Static(Vec::new());
-        assert_ne!(unlabeled, unresolved);
-        assert_ne!(unlabeled, static_empty);
-        assert_ne!(unresolved, static_empty);
-    }
-
-    /// A non-Enum attribute still yields no enum declaration.
-    #[test]
-    fn lift_enum_non_enum_kind_returns_none() {
-        let a = AttrDecl {
-            kind: AttrKind::Attribute,
-            name: "age".to_string(),
-            options: vec![],
-        };
-        assert!(lift_enum(&a).is_none());
-    }
-
-    /// Ordinary attributes are unchanged and an enum-less class has no enums.
-    #[test]
-    fn lift_enum_leaves_ordinary_attributes_and_enum_less_classes_alone() {
-        let mut m = Model::new("Order");
-        m.attributes.push(AttrDecl {
-            kind: AttrKind::Attribute,
-            name: "age".to_string(),
-            options: vec![("type".to_string(), "integer".to_string())],
-        });
-        let class = lift_model(&m);
-        assert!(class.enums.is_empty());
-        assert_eq!(class.attributes.len(), 1);
-        assert_eq!(class.attributes[0].name, "age");
-        assert_eq!(class.attributes[0].type_name.as_deref(), Some("integer"));
-        assert!(lift_enum(&m.attributes[0]).is_none());
     }
 
     /// **Codex P2 on #52** — block-form callbacks (`before_save { ... }`

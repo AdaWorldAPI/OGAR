@@ -15,7 +15,6 @@ members = [
     "crates/ogar-from-ruff",
     "crates/ogar-from-rails",
     "crates/ogar-from-schema",
-    "crates/ogar-from-ki",
     "crates/ogar-action-handler",
     "crates/ogar-class-view",
     "crates/ogar-render-askama",
@@ -27,17 +26,14 @@ members = [
     "crates/ogar-adapter-python",
     "crates/ogar-adapter-csharp",
     "crates/ogar-auth",
-    "crates/ogar-oidc",
     "crates/ogar-encryption",
     "crates/ogar-doc-ir",
     "crates/ogar-a2ui-frame",
     "crates/ogar-from-docv1",
     "crates/ogar-render-typst",
     "crates/ogar-loco",
-    "crates/ogar-flow-m365",
     "crates/ogar-r2il",
     "crates/ogar-rbac",
-    "crates/ogar-secrets",
     "crates/ogar-ro",
     "crates/ogar-elk",
     "crates/ogar-osm",
@@ -54,7 +50,7 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/AdaWorldAPI/OGAR"
 authors = ["AdaWorldAPI"]
-rust-version = "1.99.0"
+rust-version = "1.100.1"
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
@@ -103,10 +99,8 @@ serde = { version = "1.0", features = ["derive"] }
 # yet `job.rs` builds the `remote`-gated `Error::Http`).
 # 2026-10-10 — 13.*/0.40.* (lancedb 0.40.0 pins `lance = "=13.0.0"`; arrow 58 /
 # datafusion 54 unchanged; `remote` is still required, re-measured on 0.40.0).
-# 2026-11-11 — 14.*/0.41.* (lancedb 0.41.0 pins `lance = "=14.0.2"`; arrow 58 /
-# datafusion 54 unchanged; `remote` kept, not re-checked on 0.41.0).
-lance        = "14.*"
-lancedb      = "0.41.*"
+lance        = "13.*"
+lancedb      = "0.40.*"
 datafusion   = "54"
 arrow        = "58"
 arrow-array  = "58"
@@ -135,34 +129,3 @@ surrealdb-core   = { git = "https://github.com/AdaWorldAPI/surrealdb", branch = 
 # temporary edit, not a reason to keep the default expensive.
 [profile.dev]
 debug = 0
-
-# RustCrypto crates resolve to their AdaWorldAPI forks (fork-first policy).
-#
-# Internal pins are prohibited (2026-11-08): an entry floats on its fork's
-# default branch whenever that branch carries the version crates.io would
-# resolve (ecdsa, ed448-goldilocks). The rest still pin a commit, because their
-# fork's default branch is a semver-incompatible major ahead and a patch whose
-# version does not match is silently unused (the crate would then come from
-# crates.io). Each of those is unpinned by migrating its consumer to the new
-# major, not by editing this line. `docs/UPSTREAM-DEPS.md` lists the crates that have no
-# matching commit in their fork and therefore still come from crates.io.
-#
-# These patches apply to builds of THIS workspace only. A consumer (a2ui-rs,
-# report-rs, …) that depends on OGAR crates gets the registry versions unless it
-# repeats this block: cargo never applies a dependency's [patch] downstream.
-[patch.crates-io]
-# p256's ECDSA (ogar-oidc ES256).
-ecdsa = { git = "https://github.com/AdaWorldAPI/signatures", branch = "master" }
-# XChaCha20-Poly1305 (ndarray `encryption`, via ogar-encryption).
-chacha20poly1305 = { git = "https://github.com/AdaWorldAPI/AEADs", rev = "c5c199953aba561261bed1c55f62b9c19d0f49cf" }
-# The keystream comes from ndarray's own chacha20 0.9.1 fork, which adds an
-# `ndarray::simd::U32x16` backend; ndarray already folds it over the registry
-# crate inside its workspace, and this repeats that for OGAR.
-chacha20 = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master" }
-poly1305 = { git = "https://github.com/AdaWorldAPI/universal-hashes", rev = "35de31af7396fe57fa28265e91532c816183c47f" }
-# Ed25519 (ndarray `encryption`) and X448's curve (elliptic-curves fork).
-curve25519-dalek = { git = "https://github.com/AdaWorldAPI/curve25519-dalek", rev = "5312a0311ec40df95be953eacfa8a11b9a34bc54" }
-ed448-goldilocks = { git = "https://github.com/AdaWorldAPI/elliptic-curves", branch = "master" }
-# ogar-auth's legacy 3DES-EDE2 / PBKDF1-MD5 transition.
-md-5 = { git = "https://github.com/AdaWorldAPI/hashes", rev = "026b0e81e90ba476a5d343a8e4efbc63b814737b" }
-des = { git = "https://github.com/AdaWorldAPI/block-ciphers", rev = "7de364ede310f1ea7080c99ddf1138aeb47f9a69" }

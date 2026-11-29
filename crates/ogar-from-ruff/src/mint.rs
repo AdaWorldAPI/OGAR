@@ -426,6 +426,7 @@ mod tests {
     fn work_package_graph(namespace: &str, model_name: &str) -> ModelGraph {
         let mut m = Model::new(model_name);
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "project".to_string(),
             options: Vec::new(),
@@ -514,6 +515,7 @@ mod tests {
     fn timesheet_activity_graph() -> ModelGraph {
         let mut m = Model::new("TimesheetActivity");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "timesheet".to_string(),
             options: vec![("class_name".to_string(), "TimeSheet".to_string())],

@@ -131,6 +131,7 @@ mod tests {
     fn timesheet_activity_model() -> Model {
         let mut m = Model::new("TimesheetActivity");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "timesheet".to_string(),
             options: vec![("class_name".to_string(), "TimeSheet".to_string())],
@@ -217,6 +218,7 @@ mod tests {
     fn both_producers_share_explicit_foreign_key_dedup() {
         let mut m = Model::new("Post");
         m.associations.push(AssocDecl {
+            option_splats: Vec::new(),
             kind: AssocKind::BelongsTo,
             name: "author".to_string(),
             options: vec![

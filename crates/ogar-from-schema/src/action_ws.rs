@@ -23,15 +23,6 @@
 //! Parameter binding ([`bind_parameters`]) validates the engine's `parameters`
 //! against the capability's [`ActionParam`] signature — the same check arago's
 //! Python handler performs before executing.
-//!
-//! # The serde derives here are NOT the HIRO wire (2026-11-18)
-//!
-//! The `Serialize`/`Deserialize` derives on the message types below produce an
-//! OGAR-internal shape: no `type` envelope, `parameters` as an array of pairs,
-//! `timeout_millis` instead of `timeout`. They are kept so existing consumers keep
-//! compiling. The HIRO wire (as graph_conn, the Elixir reference client, reads and
-//! writes it) is encoded and decoded by `ogar_action_handler::wire`, which maps
-//! these same types to and from HIRO's JSON.
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -53,31 +44,6 @@ pub fn auth_subprotocol(token: &str) -> String {
     format!("token-{token}")
 }
 
-/// The `action-ws` URL path as the public HIRO 7.0 "Action API in Hiro 7" page
-/// writes it: `wss://core.almato.ai/api/action-ws/1.0/` (page key AA). Unlike
-/// [`ACTION_WS_PATH`] it has no `connect` segment. The migration page writes
-/// `/api/action-ws/1/` and the tutorial uses `/1/`; the docs disagree with each
-/// other. The API changelog lists "all api version 0.9 calls" as removed in
-/// action-ws `[1.0.0]`. Not used by this crate: [`ACTION_WS_PATH`] is
-/// unchanged, and which of the two is right is the owner's decision.
-pub const ACTION_WS_DOCS_PATH: &str = "/api/action-ws/1.0/";
-
-/// The first WebSocket subprotocol value of the public docs' sample:
-/// `new WebSocket('wss://core.almato.ai/api/action-ws/1.0/', ['action-1.0.0',
-/// 'token-' + token])` (page key AA). The tutorial (TUT-AH) writes
-/// `'action-1.0.0, token-' + ws_token` in one sample and `'1.0, token-' + ws_token` in
-/// the last, so the docs disagree with themselves on this value too.
-pub const ACTION_WS_SUBPROTOCOL: &str = "action-1.0.0";
-
-/// The two subprotocol values of the public docs' sample, in order:
-/// [`ACTION_WS_SUBPROTOCOL`] and `token-<token>` (the same value as
-/// [`auth_subprotocol`]). [`auth_subprotocol`] alone is what this crate has
-/// always sent; this is the docs' form, for the owner to adopt or not.
-#[must_use]
-pub fn docs_subprotocols(token: &str) -> [String; 2] {
-    [ACTION_WS_SUBPROTOCOL.to_owned(), auth_subprotocol(token)]
-}
-
 /// Spec bounds on a `submitAction` / `sendActionResult` correlation `id`
 /// (12–256 chars). [`validate_id`] enforces it.
 pub const ID_MIN_LEN: usize = 12;
@@ -86,11 +52,7 @@ pub const ID_MAX_LEN: usize = 256;
 
 /// A `submitAction` message (engine → handler). The engine asks the handler to
 /// run `capability` on a target with the supplied `parameters`.
-///
-/// `Debug` prints the names of the parameters and their count, never their
-/// values: parameters are never logged (oracle assertion 42, graph_conn
-/// `params_log_test.exs`).
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SubmitAction {
     /// Correlation id — `"$appId:$requestId"`. Carried through to the result.
@@ -106,21 +68,6 @@ pub struct SubmitAction {
     pub parameters: Vec<(String, String)>,
     /// Per-action SLA in milliseconds.
     pub timeout_millis: Option<i64>,
-}
-
-impl core::fmt::Debug for SubmitAction {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let names: Vec<&str> = self.parameters.iter().map(|(k, _)| k.as_str()).collect();
-        f.debug_struct("SubmitAction")
-            .field("id", &self.id)
-            .field("capability", &self.capability)
-            .field("handler", &self.handler)
-            .field("scope", &self.scope)
-            .field("parameter_count", &names.len())
-            .field("parameter_names", &names)
-            .field("timeout_millis", &self.timeout_millis)
-            .finish()
-    }
 }
 
 /// An `acknowledged` message (either direction): receipt confirmation.
@@ -141,10 +88,7 @@ pub struct Acknowledged {
 /// `1048576` chars) — the capability's `resultParameters` JSON-encoded into one
 /// field (build it with [`json_object`]). The engine replies `acknowledged` /
 /// `negativeAcknowledged`.
-///
-/// `Debug` prints the length of the result, never its text: a result can carry
-/// what the action worked on (oracle assertion 42).
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SendActionResult {
     /// The same correlation id as the originating [`SubmitAction`].
@@ -152,15 +96,6 @@ pub struct SendActionResult {
     /// The result value — a JSON object string of the bound `resultParameters`
     /// (spec: `string`, max 1 MiB).
     pub result: String,
-}
-
-impl core::fmt::Debug for SendActionResult {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SendActionResult")
-            .field("id", &self.id)
-            .field("result_len", &self.result.len())
-            .finish()
-    }
 }
 
 /// Max length of the [`SendActionResult::result`] string (spec: `1048576`).
@@ -245,20 +180,12 @@ impl std::error::Error for ActionWsError {}
 /// The handler's immediate receipt acknowledgement (code 200), echoing the
 /// action's `id`. Sent before execution; the engine re-sends `submitAction`
 /// until this arrives (at-least-once → idempotency).
-///
-/// The `message` is `""`, as the Elixir handler sends it
-/// (`graph_conn` `handler.ex:168-172`, oracle assertion 1) and as the stateful
-/// `ogar-action-handler` session sends it. Until 2026-11-19 it read "Received the
-/// action"; nothing in OGAR, `rs-graph-llm` or `bardioc-rs` reads the text (the
-/// only caller is [`handle_submit`], and `bardioc-rs` discards its receipt). The
-/// Python client words it "submitAction acknowledged" (`actionwebsocket.py:605`)
-/// and the Java client sends none; a peer must not depend on the text.
 #[must_use]
 pub fn acknowledge(msg: &SubmitAction) -> Acknowledged {
     Acknowledged {
         id: msg.id.clone(),
         code: 200,
-        message: String::new(),
+        message: "Received the action".to_owned(),
     }
 }
 
@@ -502,12 +429,6 @@ fn error_result(id: &str, message: &str) -> SendActionResult {
 ///
 /// Pure given `executor`; the same flow arago's Python daemon runs, minus the
 /// socket (B2-transport) and the real command (the `executor` impl, B1).
-///
-/// This is the single-request building block. It is stateless: it holds no record
-/// of earlier requests, so the same request id delivered twice runs twice. For
-/// HIRO's run-once behaviour per request id (a repeat is acked and answered from the
-/// cached result), use `ogar_action_handler::session::Session`, whose
-/// `on_text_sync` takes the JSON text frame and returns the frames to send.
 #[must_use]
 pub fn handle_submit(
     msg: &SubmitAction,
@@ -608,8 +529,6 @@ mod tests {
         let ack = acknowledge(&submit());
         assert_eq!(ack.id, "app1:req42");
         assert_eq!(ack.code, 200);
-        // The Elixir handler sends `message: ""` (handler.ex:170).
-        assert_eq!(ack.message, "");
     }
 
     #[test]
@@ -723,26 +642,6 @@ mod tests {
     fn auth_subprotocol_prefixes_the_token() {
         assert_eq!(auth_subprotocol("abc123"), "token-abc123");
         assert_eq!(ACTION_WS_PATH, "/api/action-ws/1.0/connect");
-    }
-
-    /// The public docs' connection sample (harvest section B, page AA):
-    /// `new WebSocket('wss://core.almato.ai/api/action-ws/1.0/', ['action-1.0.0',
-    /// 'token-' + '$token'])`. The docs' path has no `connect` segment; the
-    /// existing constant keeps it, and both are pinned.
-    #[test]
-    fn the_public_docs_connection_values_sit_beside_the_existing_ones() {
-        assert_eq!(ACTION_WS_DOCS_PATH, "/api/action-ws/1.0/");
-        assert_eq!(ACTION_WS_SUBPROTOCOL, "action-1.0.0");
-        assert_eq!(
-            docs_subprotocols("$token"),
-            ["action-1.0.0".to_owned(), "token-$token".to_owned()]
-        );
-        assert_eq!(docs_subprotocols("$token")[1], auth_subprotocol("$token"));
-        assert_eq!(
-            ACTION_WS_PATH,
-            format!("{ACTION_WS_DOCS_PATH}connect"),
-            "the existing path is the docs' path plus `connect`"
-        );
     }
 
     /// The whole loop, end-to-end (socket-free): submit → ack → bind → invoke
