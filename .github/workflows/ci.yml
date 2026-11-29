@@ -1,9 +1,11 @@
 name: ci
 
+# Manual-only: GitHub-hosted runner minutes are capped (the account's
+# included minutes are used up), so this workflow no longer starts on push,
+# pull_request or a schedule. Run it from the Actions tab when needed, and run
+# the same checks locally before pushing.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -84,3 +86,12 @@ jobs:
       # pattern as the other feature steps.
       - name: cargo test -p ogar-action-handler --features ontology-cache
         run: cargo test -p ogar-action-handler --features ontology-cache
+      # Exercise the `quack` feature on ogar-action-handler — pulls in
+      # lance-graph-quack and lance-graph-mask-risc by git (and ndarray under
+      # mask-risc) for the Quack binder over the OGIT tables. Off by default
+      # for the same reason as `ontology-cache`. Then both features together,
+      # the one build that links both lance-graph crates' git copies.
+      - name: cargo test -p ogar-action-handler --features quack
+        run: cargo test -p ogar-action-handler --features quack
+      - name: cargo test -p ogar-action-handler --features ontology-cache,quack
+        run: cargo test -p ogar-action-handler --features ontology-cache,quack

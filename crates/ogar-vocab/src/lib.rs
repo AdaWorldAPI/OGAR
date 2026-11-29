@@ -44,11 +44,20 @@ pub mod recipe;
 /// `extract_text_layer` / `extract_page_image` / `render_text` /
 /// `render_tsv` / `render_hocr` / `render_searchable_pdf`, each targeting a
 /// minted `0x08XX` [`class_ids`] concept.
+/// The explicit, append-only ledger of behaviour arms (`class :: F###`): the
+/// canonical ledger for OGAR's own defs and the rules for a consumer's.
+pub mod arm_ledger;
 pub mod capability_registry;
 pub mod document_actions;
+/// The shared effect classification ([`effect_class::EffectClass`],
+/// [`effect_class::classify`]): what a behaviour does, so a population fold
+/// (F000) is never confused with a write. Lance-free.
+pub mod effect_class;
+pub mod erp_actions;
 pub mod geo_actions;
 pub mod healthcare_actions;
 pub mod ocr_actions;
+pub use effect_class::{EffectClass, classify as classify_effect};
 /// The general loose-ends-as-DTO residual ([`residual::ResidualRepresentation`])
 /// — the doctrine `{ surface, storage, handler, unresolved_reason }` slag shape.
 /// [`capability_registry::UnmintedRow`] is the capability-minting-specific
@@ -386,6 +395,57 @@ pub enum RecordSemantics {
 // B2 fix: ActionState lifecycle (Pending / Committed / Failed) carved.
 // ─────────────────────────────────────────────────────────────────────
 
+/// One call parameter of an [`ActionDef`]: a named input of the call, with the
+/// mandatory/optional split arago's `Parameter.Mandatory` carries. A call
+/// parameter is NOT a stored field of the action's class: it is declared here,
+/// with the action, and never added to the class (`docs/SHARED-DO-DESIGN.md`
+/// section 9). `ogar_vocab::ocr_actions::OcrActionParam` is this type.
+///
+/// `ogar_from_schema::do_arm::ActionParam` (the parameter of a schema-lifted
+/// capability, `{ name, mandatory }` too) is a separate type: `ogar-from-schema`
+/// depends on `ogar-vocab`, so this type cannot be that one, and the two are
+/// not merged. A consumer maps one onto the other field by field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[non_exhaustive]
+pub struct CallParam {
+    /// Parameter name (arago `Parameter.Name`).
+    pub name: std::borrow::Cow<'static, str>,
+    /// Whether the parameter is required (arago `Parameter.Mandatory`).
+    pub mandatory: bool,
+}
+
+impl CallParam {
+    /// Build a required parameter slot from a static name (const-constructible,
+    /// for hand-authored tables).
+    #[must_use]
+    pub const fn required(name: &'static str) -> Self {
+        Self {
+            name: std::borrow::Cow::Borrowed(name),
+            mandatory: true,
+        }
+    }
+
+    /// Build an optional parameter slot from a static name.
+    #[must_use]
+    pub const fn optional(name: &'static str) -> Self {
+        Self {
+            name: std::borrow::Cow::Borrowed(name),
+            mandatory: false,
+        }
+    }
+
+    /// Build a parameter slot from a name known at run time (a lifted
+    /// declaration).
+    #[must_use]
+    pub fn owned(name: impl Into<String>, mandatory: bool) -> Self {
+        Self {
+            name: std::borrow::Cow::Owned(name.into()),
+            mandatory,
+        }
+    }
+}
+
 /// An action declaration — the AST-extracted shape of a business
 /// operation (a method-decorator combo, a callback declaration, a
 /// workflow transition). One per source-level method/callback decl.
@@ -422,6 +482,7 @@ pub struct ActionDef {
     /// frontend — `ruff_spo_triplet::Function::reads`). Effect annotation
     /// per OGAR-AS-IR §3 test 2; NOT a reactive `@api.depends` claim (a plain
     /// method read is not a recomputation trigger — see `lift_actions`).
+    /// A call INPUT is not a field read: it is declared in [`ActionDef::params`].
     pub reads: Vec<String>,
     /// Fields this action WRITES (`Function::writes` — `self.<field> = …`
     /// setter targets, Authoritative). Effect annotation; the *value* written
@@ -438,6 +499,19 @@ pub struct ActionDef {
     /// `serde(default)`: additive field, pre-`raises` material deserializes.
     #[cfg_attr(feature = "serde", serde(default))]
     pub raises: Vec<String>,
+    /// The call's typed INPUTS: parameters of the call, each with a
+    /// mandatory/optional flag. NOT stored fields of the class: `reads` and
+    /// `writes` name stored fields only, and a call parameter is declared here
+    /// instead (`docs/SHARED-DO-DESIGN.md` section 9). The DT64 method
+    /// registers with class fields only; this list stays with the declaration.
+    /// `serde(default)`: additive field, earlier material deserializes.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub params: Vec<CallParam>,
+    /// The call's RESULTS: the names of what the call returns (output names;
+    /// no mandatory flag, because no table states one). Not stored fields of
+    /// the class. `serde(default)`: additive field.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub results: Vec<String>,
 
     // ── Rubicon statem carriers (OGAR-AST-CONTRACT §6) ──
     // The three semantics that don't survive Action-flattening; each lowers
@@ -852,7 +926,7 @@ pub struct Association {
 /// An enum-backed column declaration.
 ///
 /// The `source` field captures three Odoo cases (static / computed /
-/// additive); for Rails / Django / Ecto only `Static` applies.
+/// additive); Rails uses `Unlabeled` / `Unresolved` / `Invalid`.
 /// See `docs/ODOO-TRANSCODING.md` §6.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -879,7 +953,8 @@ impl Default for EnumDecl {
 
 /// Source of an enum's variant list. Three cases capture Odoo's
 /// `selection=`, `selection=lambda`, and `selection_add=`
-/// surface; Rails / Django / Ecto producers always emit `Static`.
+/// surface; `Unlabeled`, `Unresolved` and `Invalid` keep unlabeled static
+/// variants and unrecovered or unrepresentable declarations explicit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[non_exhaustive]
@@ -900,6 +975,21 @@ pub enum EnumSource {
         /// (e.g. `"account.move.line"`).
         parent_selection: String,
     },
+    /// Fixed variant keys in source order, where the source declares **no
+    /// label** (Rails: labels live in i18n files outside the model).
+    /// A label is never synthesized from the key, and a source-local
+    /// physical value (such as a Rails integer) is never stored here.
+    Unlabeled(Vec<String>),
+    /// The source declares an enum but its variant list was not
+    /// recovered. The string records why, or what was seen, verbatim
+    /// (e.g. `"not recovered"` or a constant name). Asserts no values:
+    /// distinct from `Static(vec![])` (a trusted empty set) and from a
+    /// field that is not an enum.
+    Unresolved(String),
+    /// The declaration cannot be represented faithfully (e.g. a duplicate
+    /// key); the string is the reason. Asserts no values. The declaration
+    /// stays visible so a consumer can refuse it.
+    Invalid(String),
 }
 
 /// A `store_accessor :col, %i[a b c], prefix: true` declaration — N
@@ -1173,6 +1263,8 @@ impl Class {
 ///   0x17XX  reserved: Blocks  (visual block-programming vocabulary; consumed
 ///                              by blockly-rs / scratch-rs)
 ///   0x18XX+ unassigned
+///   0xFFXX  reserved: lance-graph hardcoded behaviour (never minted here;
+///           see [`HARDCODED_BEHAVIOUR`])
 /// ```
 ///
 /// **Anatomy vs Health (the firewall split).** `0x0AXX` Anatomy is the
@@ -1262,6 +1354,16 @@ const CODEBOOK: &[(&str, u16)] = &[
     ("pricelist", 0x0209),
     ("pricelist_rule", 0x020A),
     ("unit_of_measure", 0x020B),
+    // Behaviour seat for the ERP consumer (erp-rs), NOT a business entity: per
+    // lance-graph plan `d-dt64-7-behaviour-addressing-registration-v1`
+    // decision D14'', a consumer registers behaviour lenses as `0xF###` in the
+    // low u16 under its own concept in the high u16; `0x020C` is that high
+    // half for erp-rs (first lens `0x020C_F000`, the ERP host-effect polyfill).
+    // Its `Class` (`erp_polyfill()`) is attribute-less and exists only because
+    // every codebook row must resolve in the class registry; no port alias and
+    // no OSB/Odoo model maps here. 5+3 codebook pass: not run; decided
+    // directly by the repository owner 2026-11-13.
+    ("erp_polyfill", 0x020C),
     // ── 0x03XX — Ontology domain: ZERO vocabulary rows BY DESIGN ──
     // Public OBO biomedical reference ontologies (MONDO disease · HPO
     // phenotype · Uberon anatomy · PATO quality · RO relations). Same posture
@@ -1412,6 +1514,21 @@ const CODEBOOK: &[(&str, u16)] = &[
     // directory. Mailboxes, folders, flags and threads are columns of an
     // email row, not concepts of their own. Consumed by spear (`SpearPort`).
     ("email", 0x0B05),
+    // Directory objects as observed (AD / Entra / Exchange), above `email`.
+    // `directory_user` / `directory_group` are the users and groups of
+    // `ogar-dir-sim`'s two populations; `group_membership` is one
+    // user→group edge; `license_assignment` is one observed license SKU on
+    // one user. They are what directory reads (ogar-flow-m365) bind to and
+    // what RBAC grants and field masks on directory data key on.
+    ("directory_user", 0x0B06),
+    ("directory_group", 0x0B07),
+    ("group_membership", 0x0B08),
+    ("license_assignment", 0x0B09),
+    // `tenant_credential` is one tenant-scoped source credential reference
+    // (a Graph application, an ARM workload, a collector) that the
+    // `ogar-secrets` broker releases to an authorized workload. The concept
+    // names the reference; the secret value is never a row.
+    ("tenant_credential", 0x0B0A),
     // ── 0x0CXX — Automation domain (the HIRO IT-automation stack) ──
     // One domain spanning the MARS structural CMDB (`ogit.MARS:` —
     // Application/Resource/Software/Machine, the A→R→S→M dependsOn backbone)
@@ -1836,6 +1953,23 @@ pub enum ConceptDomain {
     Unassigned,
 }
 
+/// The concept half of lance-graph's hardcoded behaviour classids,
+/// `0xFFFF :: 0xF###` (lance-graph plan D-DT64-7, decisions O2 and O8).
+///
+/// Those lenses are registered by lance-graph's DT64 store from compiled
+/// tables, which is the authority for them; this codebook never resolves
+/// them. The whole `0xFFXX` block is therefore reserved and stays empty: no
+/// [`CODEBOOK`] row and no [`class_ids::ALL`] row may land in it
+/// (`no_codebook_row_lands_in_the_hardcoded_behaviour_block`).
+///
+/// [`canonical_concept_domain`] keeps answering
+/// [`ConceptDomain::Unassigned`] for the block, so the domain enum and its
+/// lance-graph mirror are unchanged.
+pub const HARDCODED_BEHAVIOUR: u16 = 0xFFFF;
+
+/// The high byte of [`HARDCODED_BEHAVIOUR`]: the reserved block `0xFFXX`.
+pub const HARDCODED_BEHAVIOUR_DOMAIN: u16 = HARDCODED_BEHAVIOUR >> 8;
+
 /// Resolve a canonical id's [`ConceptDomain`] from its high byte. Pure +
 /// deterministic + O(1) — no table lookup needed.
 #[must_use]
@@ -2119,6 +2253,19 @@ pub mod class_ids {
     /// `unit_of_measure` (`0x020B`) — measurement unit. OSB `UoM`, Odoo
     /// `uom.uom` (`qudt:Unit`).
     pub const UNIT_OF_MEASURE: u16 = 0x020B;
+    /// `erp_polyfill` (`0x020C`) — the ERP consumer's behaviour seat, not a
+    /// business entity. Per lance-graph plan
+    /// `d-dt64-7-behaviour-addressing-registration-v1` decision D14'', a
+    /// consumer registers behaviour lenses with `0xF###` on the right (low
+    /// u16) under its own concept on the left (high u16); `0x020C` is that
+    /// left side for the erp-rs consumer. Its first behaviour lens is
+    /// `0x020C_F000`: the ERP host-effect polyfill, words that name writes the
+    /// admitted algebra cannot express yet, registered in DT64 and applied by
+    /// the host. Its `Class` is attribute-less (a registry row, not an
+    /// entity); it has no port alias and no OSB/Odoo model maps to it.
+    /// 5+3 codebook pass: not run; decided directly by the repository owner
+    /// 2026-11-13.
+    pub const ERP_POLYFILL: u16 = 0x020C;
 
     // ── 0x04XX — Weather / Atmosphere domain ──
 
@@ -2316,6 +2463,20 @@ pub mod class_ids {
     /// `email` (`0x0B05`) — one email message. OGIT `ogit:Email`. In the IAM
     /// domain, above the AuthStore profiles.
     pub const EMAIL: u16 = 0x0B05;
+    /// `directory_user` (`0x0B06`) — one directory user as observed
+    /// (AD / Entra), keyed by its object GUID.
+    pub const DIRECTORY_USER: u16 = 0x0B06;
+    /// `directory_group` (`0x0B07`) — one directory group (security or
+    /// distribution), keyed by its object GUID.
+    pub const DIRECTORY_GROUP: u16 = 0x0B07;
+    /// `group_membership` (`0x0B08`) — one user→group membership edge.
+    pub const GROUP_MEMBERSHIP: u16 = 0x0B08;
+    /// `license_assignment` (`0x0B09`) — one observed license SKU assigned
+    /// to one directory user.
+    pub const LICENSE_ASSIGNMENT: u16 = 0x0B09;
+    /// `tenant_credential` (`0x0B0A`) — one tenant-scoped source credential
+    /// reference, released only by `ogar-secrets` to an authorized workload.
+    pub const TENANT_CREDENTIAL: u16 = 0x0B0A;
 
     // ── 0x0DXX — HR domain (employment / org / contracts) ──
 
@@ -2480,6 +2641,7 @@ pub mod class_ids {
         ("pricelist", PRICELIST),
         ("pricelist_rule", PRICELIST_RULE),
         ("unit_of_measure", UNIT_OF_MEASURE),
+        ("erp_polyfill", ERP_POLYFILL),
         // 0x04XX — Weather / Atmosphere
         ("weather_cell", WEATHER_CELL),
         ("weather_static_cell", WEATHER_STATIC_CELL),
@@ -2538,6 +2700,11 @@ pub mod class_ids {
         ("auth_zanzibar", AUTH_ZANZIBAR),
         ("auth_ory_keto", AUTH_ORY_KETO),
         ("email", EMAIL),
+        ("directory_user", DIRECTORY_USER),
+        ("directory_group", DIRECTORY_GROUP),
+        ("group_membership", GROUP_MEMBERSHIP),
+        ("license_assignment", LICENSE_ASSIGNMENT),
+        ("tenant_credential", TENANT_CREDENTIAL),
         // 0x0DXX — HR (employment / org / contracts; closes the final
         // 4-of-11 cross-axis gap from odoo-rs PR #14)
         ("hr_employee", HR_EMPLOYEE),
@@ -3428,6 +3595,7 @@ pub fn all_promoted_classes() -> Vec<Class> {
         pricelist(),
         pricelist_rule(),
         unit_of_measure(),
+        erp_polyfill(),
         // 0x07XX — OSINT arm: ZERO vocabulary rows BY DESIGN (operator
         // ruling 2026-07-02, corrects PR #145's hallucinated
         // `osint_system` / `osint_person` mints); no calls follow — OGAR
@@ -3489,6 +3657,11 @@ pub fn all_promoted_classes() -> Vec<Class> {
         auth_zanzibar(),
         auth_ory_keto(),
         email(),
+        directory_user(),
+        directory_group(),
+        group_membership(),
+        license_assignment(),
+        tenant_credential(),
         // 0x0DXX — HR arm
         hr_employee(),
         hr_department(),
@@ -4424,6 +4597,20 @@ pub fn unit_of_measure() -> Class {
     c
 }
 
+/// `erp_polyfill` (`0x020C`) — the ERP consumer's behaviour seat.
+///
+/// Not a business entity: no attributes, no associations. The class exists
+/// so the seat resolves in the class registry like every other codebook row;
+/// what it carries is the capability table in [`erp_actions`].
+pub fn erp_polyfill() -> Class {
+    let mut c = Class::new("ErpPolyfill");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("erp_polyfill".to_string());
+    c.associations = Vec::new();
+    c.attributes = Vec::new();
+    c
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // 0x08XX — OCR domain (document extraction; the Tesseract-rs arc).
 // Class-level container KINDS only — the concept slots name the container
@@ -5312,6 +5499,58 @@ pub fn email() -> Class {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// Directory objects (`0x0B06`–`0x0B09`, IAM domain). Identity only; the
+// columns live in the consumer's ClassView (lance-graph-dir-sim's
+// populations, ogar-flow-m365's report fields).
+// ─────────────────────────────────────────────────────────────────────
+
+/// `directory_user` (`0x0B06`) — one directory user as observed (AD / Entra).
+#[must_use]
+pub fn directory_user() -> Class {
+    let mut c = Class::new("DirectoryUser");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("directory_user".to_string());
+    c
+}
+
+/// `directory_group` (`0x0B07`) — one directory group (security or distribution).
+#[must_use]
+pub fn directory_group() -> Class {
+    let mut c = Class::new("DirectoryGroup");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("directory_group".to_string());
+    c
+}
+
+/// `group_membership` (`0x0B08`) — one user→group membership edge.
+#[must_use]
+pub fn group_membership() -> Class {
+    let mut c = Class::new("GroupMembership");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("group_membership".to_string());
+    c
+}
+
+/// `license_assignment` (`0x0B09`) — one observed license SKU on one directory user.
+#[must_use]
+pub fn license_assignment() -> Class {
+    let mut c = Class::new("LicenseAssignment");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("license_assignment".to_string());
+    c
+}
+
+/// `tenant_credential` (`0x0B0A`) — one tenant-scoped source credential
+/// reference. Identity of the reference only; the value is never a column.
+#[must_use]
+pub fn tenant_credential() -> Class {
+    let mut c = Class::new("TenantCredential");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("tenant_credential".to_string());
+    c
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // 0xC6XX — MMIO hardware-platform builders (C64 = founding tenant).
 // Kind-level containers only: registers/opcodes are content rows.
 // ─────────────────────────────────────────────────────────────────────
@@ -5994,6 +6233,27 @@ mod tests {
     }
 
     #[test]
+    fn no_codebook_row_lands_in_the_hardcoded_behaviour_block() {
+        // lance-graph DT64 is the authority for 0xFFFF :: 0xF### (D-DT64-7
+        // O2/O8); a row here would make two authorities answer for it.
+        for (name, id) in CODEBOOK.iter().chain(class_ids::ALL.iter()) {
+            assert_ne!(
+                *id >> 8,
+                HARDCODED_BEHAVIOUR_DOMAIN,
+                "{name} ({id:#06x}) landed in the reserved 0xFFXX block"
+            );
+        }
+        assert_eq!(canonical_concept_name(HARDCODED_BEHAVIOUR), None);
+        assert_eq!(canonical_concept_id("hardcoded_behaviour"), None);
+        // No domain variant: the enum and its lance-graph mirror stay as
+        // they are.
+        assert_eq!(
+            canonical_concept_domain(HARDCODED_BEHAVIOUR),
+            ConceptDomain::Unassigned
+        );
+    }
+
+    #[test]
     fn canonical_concept_name_known_ids_and_none_for_unknown() {
         assert_eq!(canonical_concept_name(0x0202), Some("commercial_document"));
         assert_eq!(canonical_concept_name(0x0103), Some("billable_work_entry"));
@@ -6275,6 +6535,7 @@ mod tests {
             "pricelist",
             "pricelist_rule",
             "unit_of_measure",
+            "erp_polyfill",
         ] {
             let id = canonical_concept_id(commerce_concept)
                 .unwrap_or_else(|| panic!("{commerce_concept} missing from codebook"));
@@ -6401,6 +6662,11 @@ mod tests {
             ("auth_zanzibar", 0x0B03),
             ("auth_ory_keto", 0x0B04),
             ("email", 0x0B05),
+            ("directory_user", 0x0B06),
+            ("directory_group", 0x0B07),
+            ("group_membership", 0x0B08),
+            ("license_assignment", 0x0B09),
+            ("tenant_credential", 0x0B0A),
         ] {
             assert_eq!(
                 canonical_concept_id(concept),
@@ -6409,8 +6675,9 @@ mod tests {
             );
             assert_eq!(canonical_concept_domain(id), ConceptDomain::Auth);
         }
-        // The four preminted profiles plus `email` are the Auth block today.
-        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 5);
+        // The four preminted profiles, `email`, the four directory
+        // concepts and `tenant_credential` are the Auth block today.
+        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 10);
     }
 
     #[test]
@@ -6559,10 +6826,10 @@ mod tests {
         );
         assert_eq!(concepts_in_domain(ConceptDomain::HR).count(), 4);
         assert_eq!(concepts_in_domain(ConceptDomain::Crm).count(), 15);
-        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 11);
+        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 12);
         assert_eq!(concepts_in_domain(ConceptDomain::ProjectMgmt).count(), 26);
         assert_eq!(concepts_in_domain(ConceptDomain::Anatomy).count(), 4);
-        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 5);
+        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 10);
         assert_eq!(concepts_in_domain(ConceptDomain::Automation).count(), 9);
         // Every yielded Automation id really is in-domain (0x0CXX).
         let automation: Vec<&str> = concepts_in_domain(ConceptDomain::Automation)
@@ -7357,6 +7624,48 @@ mod tests {
         json.as_object_mut().unwrap().remove("raises");
         let back: ActionDef = serde_json::from_value(json).unwrap();
         assert!(back.raises.is_empty());
+    }
+
+    /// `params` / `results` are additive slots: an `ActionDef::new` or a
+    /// struct-update literal keeps compiling with both empty, and they hold the
+    /// call signature without touching `reads` / `writes`.
+    #[test]
+    fn action_def_call_signature_slots_are_additive_and_default_empty() {
+        let mut a = ActionDef::new("id", "predicate", "object_class");
+        assert!(a.params.is_empty() && a.results.is_empty());
+        let b = ActionDef {
+            identity: "x".into(),
+            ..ActionDef::default()
+        };
+        assert!(b.params.is_empty() && b.results.is_empty());
+        a.params = vec![
+            CallParam::required("grey_line"),
+            CallParam::optional("with_dict"),
+        ];
+        a.results = vec!["text".into()];
+        assert!(a.reads.is_empty() && a.writes.is_empty());
+        assert!(a.params[0].mandatory && !a.params[1].mandatory);
+        assert_eq!(a.params[0].name, "grey_line");
+        assert_eq!(CallParam::owned("n", true), CallParam::required("n"));
+    }
+
+    /// `serde(default)` guard: material from before `params` / `results` (no
+    /// such keys) still deserializes, and a signature round-trips.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn action_def_call_signature_missing_keys_deserialize_and_round_trip() {
+        let mut a = ActionDef::new("id", "predicate", "object_class");
+        a.params = vec![CallParam::required("p"), CallParam::optional("q")];
+        a.results = vec!["r".into()];
+        let json = serde_json::to_value(&a).unwrap();
+        let back: ActionDef = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(back, a);
+        let mut old = json;
+        let o = old.as_object_mut().unwrap();
+        o.remove("params");
+        o.remove("results");
+        let back: ActionDef = serde_json::from_value(old).unwrap();
+        assert!(back.params.is_empty() && back.results.is_empty());
     }
 
     #[test]
