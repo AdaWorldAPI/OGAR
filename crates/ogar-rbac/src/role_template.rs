@@ -85,6 +85,10 @@ pub enum TemplateError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TemplateSet {
     templates: BTreeMap<TemplateId, RoleTemplate>,
+    /// Every group a template named at this version or before, including templates since
+    /// redefined or retired. A group the policy once granted stays managed, so dropping it
+    /// from the policy revokes it instead of leaving it held and unmanaged.
+    managed: BTreeSet<Guid128>,
 }
 
 /// The append-only template policy.
@@ -160,6 +164,8 @@ impl TemplatePolicy {
         for e in self.entries.iter().take(n) {
             match &e.change {
                 TemplateChange::Define(t) => {
+                    set.managed
+                        .extend(t.grants.iter().chain(&t.excludes).copied());
                     set.templates.insert(t.id, t.clone());
                 }
                 TemplateChange::Retire(id) => {
@@ -201,8 +207,8 @@ pub struct Conflict {
 pub struct Resolution {
     /// Groups the user should hold (conflicted groups excluded).
     pub desired: BTreeSet<Guid128>,
-    /// Every group named in any grant or exclude of ANY template in the set. Groups outside
-    /// it are never touched.
+    /// Every group any template named at this policy version or before, including
+    /// templates since redefined or retired. Groups outside it are never touched.
     pub managed: BTreeSet<Guid128>,
     /// Conflicts, sorted by group.
     pub conflicts: Vec<Conflict>,
@@ -342,10 +348,7 @@ impl TemplateSet {
             via.insert(*g, who);
         }
 
-        let mut managed: BTreeSet<Guid128> = BTreeSet::new();
-        for tpl in self.templates.values() {
-            managed.extend(tpl.grants.iter().chain(&tpl.excludes).copied());
-        }
+        let managed = self.managed.clone();
 
         Ok(Resolution {
             desired,
@@ -1062,6 +1065,65 @@ mod tests {
             vec![Proposed::Remove(ALL_STAFF), Proposed::Remove(DESK)]
         );
         assert_eq!(lp.desired_removed, vec![ALL_STAFF, DESK, TICKETS]);
+    }
+
+    /// A group the policy once named stays managed after a redefinition or a retirement,
+    /// so the preview revokes the access the earlier version granted.
+    #[test]
+    fn a_group_dropped_from_the_policy_is_still_revoked() {
+        let t = templates();
+        let tpl = |grants: Vec<Guid128>| RoleTemplate {
+            id: HELPDESK,
+            parents: vec![],
+            grants,
+            excludes: vec![],
+        };
+        let mut p = TemplatePolicy::new();
+        p.apply(TemplateChange::Define(tpl(vec![DESK])), prov(1))
+            .unwrap();
+        p.apply(TemplateChange::Define(tpl(vec![TICKETS])), prov(2))
+            .unwrap();
+        let observed = set(&[DESK, UNMANAGED]);
+        let preview = t
+            .preview(
+                &p,
+                TemplateVersion(2),
+                Some(&assigned(U1, &[HELPDESK])),
+                U1,
+                &observed,
+                stamp(),
+                Evidence::Full,
+            )
+            .unwrap();
+        assert_eq!(
+            preview.proposed,
+            vec![Proposed::Remove(DESK), Proposed::Add(TICKETS)]
+        );
+
+        p.apply(TemplateChange::Retire(HELPDESK), prov(3)).unwrap();
+        let leaver = DeclaredEvent {
+            user: U1,
+            event: LifecycleEvent::Leaver {
+                evidence: "record-2".into(),
+            },
+            declared_by: "test".into(),
+        };
+        let lp = t
+            .lifecycle(
+                &p,
+                TemplateVersion(3),
+                None,
+                &leaver,
+                U1,
+                &set(&[DESK, TICKETS, UNMANAGED]),
+                stamp(),
+                Evidence::Full,
+            )
+            .unwrap();
+        assert_eq!(
+            lp.after.proposed,
+            vec![Proposed::Remove(DESK), Proposed::Remove(TICKETS)]
+        );
     }
 
     #[test]
