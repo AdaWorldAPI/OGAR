@@ -55,7 +55,10 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod delegation;
 pub mod group_policy;
+pub mod plug;
+pub mod role_template;
 
 use lance_graph_contract::class_view::{FieldMask, WideFieldMask};
 use lance_graph_contract::ogar_codebook::classid_canon_compat;
