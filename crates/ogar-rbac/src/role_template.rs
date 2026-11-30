@@ -77,6 +77,8 @@ pub enum TemplateError {
     UnknownVersion(TemplateVersion),
     /// A retirement names a template the policy does not hold.
     UnknownTemplate(TemplateId),
+    /// A definition whose parents lead back to the template itself.
+    Cycle(TemplateId),
     /// A grant or exclude names the all-zero GUID, which means "absent".
     AbsentGroup,
 }
@@ -132,6 +134,13 @@ impl TemplatePolicy {
             TemplateChange::Define(t) => {
                 if t.grants.iter().chain(&t.excludes).any(Guid128::is_nil) {
                     return Err(TemplateError::AbsentGroup);
+                }
+                // Every recorded head is acyclic, so a cycle after this write runs through
+                // `t`: refuse it when `t`'s parents lead back to `t`.
+                let mut head = self.as_of(self.head())?;
+                head.templates.insert(t.id, t.clone());
+                if head.reaches(&t.parents, t.id) {
+                    return Err(TemplateError::Cycle(t.id));
                 }
             }
             TemplateChange::Retire(id) => {
@@ -229,6 +238,23 @@ impl TemplateSet {
         self.templates.keys().copied().collect()
     }
 
+    /// Whether `target` is among `from` or their ancestors.
+    fn reaches(&self, from: &[TemplateId], target: TemplateId) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut todo: Vec<TemplateId> = from.to_vec();
+        while let Some(x) = todo.pop() {
+            if x == target {
+                return true;
+            }
+            if seen.insert(x)
+                && let Some(tpl) = self.templates.get(&x)
+            {
+                todo.extend(tpl.parents.iter().copied());
+            }
+        }
+        false
+    }
+
     /// `t` plus all of its ancestors (templates not defined are skipped; `effective` has
     /// already refused those).
     fn closure(&self, t: TemplateId) -> BTreeSet<TemplateId> {
@@ -324,9 +350,15 @@ impl TemplateSet {
         }
         let conflicts: Vec<Conflict> = found
             .into_iter()
-            .map(|(group, (wants, excludes))| Conflict {
+            .map(|(group, (_, excludes))| Conflict {
                 group,
-                wants: wants.into_iter().collect(),
+                // Every assigned template that wants the group, related ones included; the
+                // unrelated pair above only decides THAT there is a conflict.
+                wants: assigned
+                    .iter()
+                    .copied()
+                    .filter(|t| effective[t].contains(&group))
+                    .collect(),
                 excludes: excludes.into_iter().collect(),
             })
             .collect();
@@ -617,6 +649,10 @@ pub struct LifecyclePreview {
     pub desired_added: Vec<Guid128>,
     /// `before.desired − after.desired`, sorted.
     pub desired_removed: Vec<Guid128>,
+    /// Why the current assignment had no preview, when it names a template the policy no
+    /// longer holds (retired, or never defined at this version). The event is still
+    /// previewed: a leaver or mover is never blocked by a retired template.
+    pub before_refusal: Option<PreviewRefusal>,
 }
 
 /// Why no lifecycle preview was made.
@@ -690,20 +726,21 @@ fn lifecycle(
         }
     };
 
-    let before = match current {
-        Some(a) => Some(
-            preview(
-                policy,
-                at,
-                Some(a),
-                user,
-                observed,
-                source.clone(),
-                evidence.clone(),
-            )
-            .map_err(LifecycleRefusal::Preview)?,
-        ),
-        None => None,
+    let (before, before_refusal) = match current {
+        Some(a) => match preview(
+            policy,
+            at,
+            Some(a),
+            user,
+            observed,
+            source.clone(),
+            evidence.clone(),
+        ) {
+            Ok(p) => (Some(p), None),
+            Err(r @ PreviewRefusal::Resolve(ResolveError::Unknown(_))) => (None, Some(r)),
+            Err(r) => return Err(LifecycleRefusal::Preview(r)),
+        },
+        None => (None, None),
     };
     let produced = Assignment {
         user,
@@ -733,6 +770,7 @@ fn lifecycle(
         after,
         desired_added,
         desired_removed,
+        before_refusal,
     })
 }
 
@@ -927,26 +965,26 @@ mod tests {
     #[test]
     fn a_parent_cycle_is_refused() {
         let mut p = TemplatePolicy::new();
-        for (id, parent) in [
-            (TemplateId("a"), TemplateId("b")),
-            (TemplateId("b"), TemplateId("a")),
-        ] {
-            p.apply(
-                TemplateChange::Define(RoleTemplate {
-                    id,
-                    parents: vec![parent],
-                    grants: vec![ALL_STAFF],
-                    excludes: vec![],
-                }),
-                prov(0),
-            )
-            .unwrap();
-        }
-        let s = p.as_of(p.head()).unwrap();
-        assert!(matches!(
-            s.resolve(&[TemplateId("a")]),
-            Err(ResolveError::Cycle(_))
-        ));
+        let def = |id, parent| {
+            TemplateChange::Define(RoleTemplate {
+                id,
+                parents: vec![parent],
+                grants: vec![ALL_STAFF],
+                excludes: vec![],
+            })
+        };
+        let (a, b) = (TemplateId("a"), TemplateId("b"));
+        // `a`'s parent `b` is not defined yet: resolving `a` reports it unknown.
+        p.apply(def(a, b), prov(0)).unwrap();
+        assert_eq!(
+            p.as_of(p.head()).unwrap().resolve(&[a]),
+            Err(ResolveError::Unknown(b))
+        );
+        // Defining `b` under `a` would close the cycle, so the write is refused.
+        assert_eq!(p.apply(def(b, a), prov(1)), Err(TemplateError::Cycle(b)));
+        // A self-parent is the shortest cycle.
+        assert_eq!(p.apply(def(b, b), prov(2)), Err(TemplateError::Cycle(b)));
+        assert_eq!(p.head(), TemplateVersion(1));
     }
 
     #[test]
@@ -1123,6 +1161,123 @@ mod tests {
         assert_eq!(
             lp.after.proposed,
             vec![Proposed::Remove(DESK), Proposed::Remove(TICKETS)]
+        );
+    }
+
+    /// A redefinition that closes a parent cycle is refused at write time and not recorded.
+    #[test]
+    fn a_write_that_closes_a_parent_cycle_is_refused() {
+        let mut p = policy();
+        let closes = RoleTemplate {
+            id: EMPLOYEE,
+            parents: vec![HELPDESK],
+            grants: vec![ALL_STAFF],
+            excludes: vec![],
+        };
+        assert_eq!(
+            p.apply(TemplateChange::Define(closes), prov(9)),
+            Err(TemplateError::Cycle(EMPLOYEE))
+        );
+        assert_eq!(p.head(), TemplateVersion(3));
+        assert!(p.as_of(p.head()).unwrap().resolve(&[HELPDESK]).is_ok());
+    }
+
+    /// A leaver or mover still produces a preview after the user's template was retired;
+    /// the unresolvable current assignment is reported, not fatal.
+    #[test]
+    fn a_retired_template_does_not_block_a_leaver_or_mover() {
+        let t = templates();
+        let mut p = policy();
+        p.apply(TemplateChange::Retire(HELPDESK), prov(4)).unwrap();
+        let current = assigned(U1, &[HELPDESK]);
+        let observed = set(&[ALL_STAFF, DESK, TICKETS]);
+        let ev = |event| DeclaredEvent {
+            user: U1,
+            event,
+            declared_by: "test".into(),
+        };
+        let leaver = t
+            .lifecycle(
+                &p,
+                TemplateVersion(4),
+                Some(&current),
+                &ev(LifecycleEvent::Leaver {
+                    evidence: "record-3".into(),
+                }),
+                U1,
+                &observed,
+                stamp(),
+                Evidence::Full,
+            )
+            .unwrap();
+        assert!(leaver.before.is_none());
+        assert_eq!(
+            leaver.before_refusal,
+            Some(PreviewRefusal::Resolve(ResolveError::Unknown(HELPDESK)))
+        );
+        assert_eq!(
+            leaver.after.proposed,
+            vec![
+                Proposed::Remove(ALL_STAFF),
+                Proposed::Remove(DESK),
+                Proposed::Remove(TICKETS)
+            ]
+        );
+        let mover = t
+            .lifecycle(
+                &p,
+                TemplateVersion(4),
+                Some(&current),
+                &ev(LifecycleEvent::Mover { to: vec![ENGINEER] }),
+                U1,
+                &observed,
+                stamp(),
+                Evidence::Full,
+            )
+            .unwrap();
+        assert!(mover.after.proposed.contains(&Proposed::Remove(DESK)));
+        assert!(mover.after.proposed.contains(&Proposed::Add(CLOUD)));
+    }
+
+    /// Every assigned template wanting a conflicted group is named, related ones included.
+    #[test]
+    fn a_conflict_names_every_template_that_wants_the_group() {
+        let mut p = TemplatePolicy::new();
+        let tpl = |id, parents: Vec<TemplateId>, grants, excludes| RoleTemplate {
+            id,
+            parents,
+            grants,
+            excludes,
+        };
+        let (parent, other, child) = (TemplateId("p"), TemplateId("b"), TemplateId("c"));
+        for t in [
+            tpl(parent, vec![], vec![DESK], vec![]),
+            tpl(other, vec![], vec![DESK], vec![]),
+            tpl(child, vec![parent], vec![], vec![DESK]),
+        ] {
+            p.apply(TemplateChange::Define(t), prov(0)).unwrap();
+        }
+        let r = p
+            .as_of(p.head())
+            .unwrap()
+            .resolve(&[parent, other, child])
+            .unwrap();
+        assert_eq!(
+            r.conflicts,
+            vec![Conflict {
+                group: DESK,
+                wants: vec![other, parent],
+                excludes: vec![child],
+            }]
+        );
+        // Related templates alone make no conflict.
+        assert!(
+            p.as_of(p.head())
+                .unwrap()
+                .resolve(&[parent, child])
+                .unwrap()
+                .conflicts
+                .is_empty()
         );
     }
 
