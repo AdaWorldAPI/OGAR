@@ -56,6 +56,9 @@ pub mod effect_class;
 pub mod erp_actions;
 pub mod geo_actions;
 pub mod healthcare_actions;
+/// IAM policy capability surface: the delegation ceiling and the role
+/// templates of `ogar-rbac`, hot-plugged by their consumer.
+pub mod iam_policy_actions;
 pub mod ocr_actions;
 pub use effect_class::{EffectClass, classify as classify_effect};
 /// The general loose-ends-as-DTO residual ([`residual::ResidualRepresentation`])

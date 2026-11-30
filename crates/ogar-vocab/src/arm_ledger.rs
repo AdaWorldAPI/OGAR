@@ -63,6 +63,7 @@
 //! each table lists its defs: ocr (14), geo (6), healthcare (20), document (3),
 //! erp (7), numbered `0xF001` upward with no gap. That order is only how the
 //! numbers were first handed out; it does not constrain later lines.
+//! The iam_policy table (3) followed as `0xF033..=0xF035`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -186,6 +187,18 @@ pub const CANONICAL: &[(&str, u16)] = &[
         0xF031,
     ),
     ("ogit-erp/erp_polyfill::action_def::emit_row", 0xF032),
+    (
+        "ogit-auth/auth_store::action_def::assign_within_ceiling",
+        0xF033,
+    ),
+    (
+        "ogit-auth/group_membership::action_def::preview_role_template",
+        0xF034,
+    ),
+    (
+        "ogit-auth/group_membership::action_def::preview_lifecycle",
+        0xF035,
+    ),
 ];
 
 /// The canonical arm of the behaviour with this `identity`, if OGAR has
@@ -360,7 +373,7 @@ mod tests {
     /// The canonical ledger, pinned literally: identity and arm, in order.
     /// Append a line here together with the line in [`CANONICAL`]; never edit,
     /// remove, renumber or reorder one.
-    const GOLDEN: [(&str, u16); 50] = [
+    const GOLDEN: [(&str, u16); 53] = [
         ("ogit-ocr/textline::action_def::recognize_line", 0xF001),
         ("ogit-ocr/page_image::action_def::recognize_page", 0xF002),
         (
@@ -459,6 +472,18 @@ mod tests {
             0xF031,
         ),
         ("ogit-erp/erp_polyfill::action_def::emit_row", 0xF032),
+        (
+            "ogit-auth/auth_store::action_def::assign_within_ceiling",
+            0xF033,
+        ),
+        (
+            "ogit-auth/group_membership::action_def::preview_role_template",
+            0xF034,
+        ),
+        (
+            "ogit-auth/group_membership::action_def::preview_lifecycle",
+            0xF035,
+        ),
     ];
 
     #[test]
@@ -510,7 +535,7 @@ mod tests {
                 n += 1;
             }
         }
-        assert_eq!(n, 50);
+        assert_eq!(n, 53);
     }
 
     #[test]

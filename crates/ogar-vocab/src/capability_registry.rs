@@ -224,6 +224,12 @@ pub fn domain_tables() -> Vec<DomainTable> {
             entries: erp_entries,
             actions: crate::erp_actions::erp_actions,
         },
+        DomainTable {
+            domain: "iam_policy",
+            expected_executors: crate::iam_policy_actions::IAM_POLICY_EXPECTED_EXECUTORS,
+            entries: iam_policy_entries,
+            actions: crate::iam_policy_actions::iam_policy_actions,
+        },
     ]
 }
 
@@ -443,6 +449,12 @@ fn document_entries() -> Vec<(String, u16)> {
 /// `commercial_document`.
 fn erp_entries() -> Vec<(String, u16)> {
     entries_from_actions(&crate::erp_actions::erp_actions())
+}
+
+/// IAM policy rows ([`crate::iam_policy_actions`]), derived through the same
+/// generic [`entries_from_actions`] path as the others.
+fn iam_policy_entries() -> Vec<(String, u16)> {
+    entries_from_actions(&crate::iam_policy_actions::iam_policy_actions())
 }
 
 /// A green hot-plug resolution: the `(concept, classid)` vocab rows and the
@@ -828,7 +840,7 @@ mod hotplug_tests {
 
     /// `DomainTable::actions` is the SAME rows `entries` is derived from:
     /// same length, same predicates in the same order, for every table, and
-    /// the five tables carry 14 / 6 / 20 / 3 / 7 defs.
+    /// the six tables carry 14 / 6 / 20 / 3 / 7 / 3 defs.
     #[test]
     fn every_domain_table_exposes_the_defs_its_entries_derive_from() {
         let expected = [
@@ -837,6 +849,7 @@ mod hotplug_tests {
             ("healthcare", 20),
             ("document", 3),
             ("erp", 7),
+            ("iam_policy", 3),
         ];
         let tables = domain_tables();
         assert_eq!(tables.len(), expected.len());
