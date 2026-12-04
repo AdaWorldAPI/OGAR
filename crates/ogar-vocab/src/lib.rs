@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 /// into a shared [`recipe::RecipeConceptId`] — the predicate leg of the
 /// `<port>::<path>(<shape>)` grammar (`E-GRAMMAR-IS-THE-RECIPE-SHAPE`).
 pub mod recipe;
+pub mod sap_actions;
 
 /// Healthcare capability surface — the medcare-rs authoritative action
 /// table (parity-plan P3; hand-authored, harvest-informed — see the
@@ -1367,6 +1368,13 @@ const CODEBOOK: &[(&str, u16)] = &[
     // no OSB/Odoo model maps here. 5+3 codebook pass: not run; decided
     // directly by the repository owner 2026-11-13.
     ("erp_polyfill", 0x020C),
+    // Behaviour seat for the SAP consumer (`lance-graph-sap`), the same shape
+    // as `erp_polyfill` one row up: the left side (high u16) its behaviour
+    // lenses register under (first lens `0x020D_F000`). Attribute-less
+    // (`sap_polyfill()`); no SAP table maps here — SAP data is read under the
+    // shared concepts it plugs for their reading. 5+3 codebook pass: not run;
+    // requested directly by the repository owner 2026-12-04.
+    ("sap_polyfill", 0x020D),
     // ── 0x03XX — Ontology domain: ZERO vocabulary rows BY DESIGN ──
     // Public OBO biomedical reference ontologies (MONDO disease · HPO
     // phenotype · Uberon anatomy · PATO quality · RO relations). Same posture
@@ -2269,6 +2277,15 @@ pub mod class_ids {
     /// 5+3 codebook pass: not run; decided directly by the repository owner
     /// 2026-11-13.
     pub const ERP_POLYFILL: u16 = 0x020C;
+    /// `sap_polyfill` (`0x020D`) — the SAP consumer's behaviour seat, not a
+    /// business entity; the same shape as [`ERP_POLYFILL`] for the
+    /// `lance-graph-sap` consumer (first behaviour lens `0x020D_F000`). It
+    /// carries the capability table in [`crate::sap_actions`]. SAP records
+    /// themselves are read under the shared concepts the consumer plugs for
+    /// their reading (`commercial_document`, `billable_work_entry`, …), never
+    /// under this seat. 5+3 codebook pass: not run; requested directly by the
+    /// repository owner 2026-12-04.
+    pub const SAP_POLYFILL: u16 = 0x020D;
 
     // ── 0x04XX — Weather / Atmosphere domain ──
 
@@ -2645,6 +2662,7 @@ pub mod class_ids {
         ("pricelist_rule", PRICELIST_RULE),
         ("unit_of_measure", UNIT_OF_MEASURE),
         ("erp_polyfill", ERP_POLYFILL),
+        ("sap_polyfill", SAP_POLYFILL),
         // 0x04XX — Weather / Atmosphere
         ("weather_cell", WEATHER_CELL),
         ("weather_static_cell", WEATHER_STATIC_CELL),
@@ -3599,6 +3617,7 @@ pub fn all_promoted_classes() -> Vec<Class> {
         pricelist_rule(),
         unit_of_measure(),
         erp_polyfill(),
+        sap_polyfill(),
         // 0x07XX — OSINT arm: ZERO vocabulary rows BY DESIGN (operator
         // ruling 2026-07-02, corrects PR #145's hallucinated
         // `osint_system` / `osint_person` mints); no calls follow — OGAR
@@ -4609,6 +4628,20 @@ pub fn erp_polyfill() -> Class {
     let mut c = Class::new("ErpPolyfill");
     c.language = Language::Unknown;
     c.canonical_concept = Some("erp_polyfill".to_string());
+    c.associations = Vec::new();
+    c.attributes = Vec::new();
+    c
+}
+
+/// `sap_polyfill` (`0x020D`) — the SAP consumer's behaviour seat.
+///
+/// Not a business entity: no attributes, no associations. The class exists
+/// so the seat resolves in the class registry like every other codebook row;
+/// what it carries is the capability table in [`sap_actions`].
+pub fn sap_polyfill() -> Class {
+    let mut c = Class::new("SapPolyfill");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("sap_polyfill".to_string());
     c.associations = Vec::new();
     c.attributes = Vec::new();
     c
@@ -6539,6 +6572,7 @@ mod tests {
             "pricelist_rule",
             "unit_of_measure",
             "erp_polyfill",
+            "sap_polyfill",
         ] {
             let id = canonical_concept_id(commerce_concept)
                 .unwrap_or_else(|| panic!("{commerce_concept} missing from codebook"));
@@ -6829,7 +6863,7 @@ mod tests {
         );
         assert_eq!(concepts_in_domain(ConceptDomain::HR).count(), 4);
         assert_eq!(concepts_in_domain(ConceptDomain::Crm).count(), 15);
-        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 12);
+        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 13);
         assert_eq!(concepts_in_domain(ConceptDomain::ProjectMgmt).count(), 26);
         assert_eq!(concepts_in_domain(ConceptDomain::Anatomy).count(), 4);
         assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 10);
