@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "ogar-render-pandoc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Pandoc Markdown SOURCE emitter over the same FieldView rows the askama and Typst surfaces render — the Office projection (DOCX, ODT) of a resolved OGAR document. Emits Markdown text only; the external pandoc program and a branded reference document do the rest."
+
+[dependencies]
+# ONE SURFACE, THREE RENDERERS: the same `FieldView` rows askama renders as HTML
+# and `ogar-render-typst` emits as Typst source. This crate emits Pandoc
+# Markdown TEXT. Running `pandoc` (with a customer's `--reference-doc`) is the
+# consumer's egress step; no Pandoc JSON AST crosses this crate.
+ogar-render-askama = { path = "../ogar-render-askama" }
