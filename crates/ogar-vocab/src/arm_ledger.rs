@@ -63,7 +63,8 @@
 //! each table lists its defs: ocr (14), geo (6), healthcare (20), document (3),
 //! erp (7), numbered `0xF001` upward with no gap. That order is only how the
 //! numbers were first handed out; it does not constrain later lines.
-//! The iam_policy table (3) followed as `0xF033..=0xF035`.
+//! The iam_policy table (3) followed as `0xF033..=0xF035`, then the sap table
+//! (3) as `0xF036..=0xF038`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -199,6 +200,12 @@ pub const CANONICAL: &[(&str, u16)] = &[
         "ogit-auth/group_membership::action_def::preview_lifecycle",
         0xF035,
     ),
+    (
+        "ogit-erp/sap_polyfill::action_def::record_time_entry",
+        0xF036,
+    ),
+    ("ogit-erp/sap_polyfill::action_def::read_entry", 0xF037),
+    ("ogit-erp/sap_polyfill::action_def::emit_row", 0xF038),
 ];
 
 /// The canonical arm of the behaviour with this `identity`, if OGAR has
@@ -373,7 +380,7 @@ mod tests {
     /// The canonical ledger, pinned literally: identity and arm, in order.
     /// Append a line here together with the line in [`CANONICAL`]; never edit,
     /// remove, renumber or reorder one.
-    const GOLDEN: [(&str, u16); 53] = [
+    const GOLDEN: [(&str, u16); 56] = [
         ("ogit-ocr/textline::action_def::recognize_line", 0xF001),
         ("ogit-ocr/page_image::action_def::recognize_page", 0xF002),
         (
@@ -484,6 +491,12 @@ mod tests {
             "ogit-auth/group_membership::action_def::preview_lifecycle",
             0xF035,
         ),
+        (
+            "ogit-erp/sap_polyfill::action_def::record_time_entry",
+            0xF036,
+        ),
+        ("ogit-erp/sap_polyfill::action_def::read_entry", 0xF037),
+        ("ogit-erp/sap_polyfill::action_def::emit_row", 0xF038),
     ];
 
     #[test]
@@ -535,7 +548,7 @@ mod tests {
                 n += 1;
             }
         }
-        assert_eq!(n, 53);
+        assert_eq!(n, 56);
     }
 
     #[test]
