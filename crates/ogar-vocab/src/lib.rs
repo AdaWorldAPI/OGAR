@@ -33,7 +33,6 @@ use serde::{Deserialize, Serialize};
 /// into a shared [`recipe::RecipeConceptId`] — the predicate leg of the
 /// `<port>::<path>(<shape>)` grammar (`E-GRAMMAR-IS-THE-RECIPE-SHAPE`).
 pub mod recipe;
-pub mod sap_actions;
 
 /// Healthcare capability surface — the medcare-rs authoritative action
 /// table (parity-plan P3; hand-authored, harvest-informed — see the
@@ -1368,12 +1367,13 @@ const CODEBOOK: &[(&str, u16)] = &[
     // no OSB/Odoo model maps here. 5+3 codebook pass: not run; decided
     // directly by the repository owner 2026-11-13.
     ("erp_polyfill", 0x020C),
-    // Behaviour seat for the SAP consumer (`lance-graph-sap`), the same shape
-    // as `erp_polyfill` one row up: the left side (high u16) its behaviour
-    // lenses register under (first lens `0x020D_F000`). Attribute-less
-    // (`sap_polyfill()`); no SAP table maps here — SAP data is read under the
-    // shared concepts it plugs for their reading. 5+3 codebook pass: not run;
-    // requested directly by the repository owner 2026-12-04.
+    // DORMANT seat, minted 2026-12-04 for a separate SAP consumer and folded
+    // back the same day: SAP is alias tables over the ERP table's methods on
+    // `erp_polyfill` (`0x020C`) and the one ERP lens `0x020C_F000` (erp-rs
+    // `docs/proposals/sap-adapters-as-dt64-polyfill.md` §P0 decisions 2 and
+    // 3). The row stays (append-only); no table, port or lens uses it. It is
+    // reserved for a future SAP render seat. 5+3 codebook pass: not run;
+    // decided directly by the repository owner.
     ("sap_polyfill", 0x020D),
     // ── 0x03XX — Ontology domain: ZERO vocabulary rows BY DESIGN ──
     // Public OBO biomedical reference ontologies (MONDO disease · HPO
@@ -2277,14 +2277,13 @@ pub mod class_ids {
     /// 5+3 codebook pass: not run; decided directly by the repository owner
     /// 2026-11-13.
     pub const ERP_POLYFILL: u16 = 0x020C;
-    /// `sap_polyfill` (`0x020D`) — the SAP consumer's behaviour seat, not a
-    /// business entity; the same shape as [`ERP_POLYFILL`] for the
-    /// `lance-graph-sap` consumer (first behaviour lens `0x020D_F000`). It
-    /// carries the capability table in [`crate::sap_actions`]. SAP records
-    /// themselves are read under the shared concepts the consumer plugs for
-    /// their reading (`commercial_document`, `billable_work_entry`, …), never
-    /// under this seat. 5+3 codebook pass: not run; requested directly by the
-    /// repository owner 2026-12-04.
+    /// `sap_polyfill` (`0x020D`) — a DORMANT seat: minted and kept
+    /// (append-only), with no capability table, port or lens. SAP behaviour is
+    /// alias tables over the methods on [`ERP_POLYFILL`], under the one ERP
+    /// polyfill lens `0x020C_F000`, executed by `erp-ledger` (erp-rs
+    /// `docs/proposals/sap-adapters-as-dt64-polyfill.md` §P0 decisions 2 and
+    /// 3, reaffirmed 2026-12-04). Plugging it for a capability answers
+    /// `NoCapabilitiesFor`. Reserved for a future SAP render seat.
     pub const SAP_POLYFILL: u16 = 0x020D;
 
     // ── 0x04XX — Weather / Atmosphere domain ──
@@ -4633,11 +4632,12 @@ pub fn erp_polyfill() -> Class {
     c
 }
 
-/// `sap_polyfill` (`0x020D`) — the SAP consumer's behaviour seat.
+/// `sap_polyfill` (`0x020D`) — a dormant seat (see
+/// [`class_ids::SAP_POLYFILL`]).
 ///
 /// Not a business entity: no attributes, no associations. The class exists
 /// so the seat resolves in the class registry like every other codebook row;
-/// what it carries is the capability table in [`sap_actions`].
+/// it carries no capability table.
 pub fn sap_polyfill() -> Class {
     let mut c = Class::new("SapPolyfill");
     c.language = Language::Unknown;

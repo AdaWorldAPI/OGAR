@@ -113,7 +113,7 @@ fn census() -> (BindStore, Vec<TableOutcome>) {
     (store, outcomes)
 }
 
-/// The 56-row table: domain, predicate, MethodId or refusal reason.
+/// The 53-row table: domain, predicate, MethodId or refusal reason.
 fn render(outcomes: &[TableOutcome]) -> String {
     let mut out = String::new();
     for o in outcomes {
@@ -134,8 +134,8 @@ fn render(outcomes: &[TableOutcome]) -> String {
     out
 }
 
-/// Every def of every table is registered or refused by name: 56 rows, and
-/// 14 / 6 / 20 / 3 / 7 / 3 / 3 per domain. All 56 register: the ocr and document defs
+/// Every def of every table is registered or refused by name: 53 rows, and
+/// 14 / 6 / 20 / 3 / 7 / 3 per domain. All 53 register: the ocr and document defs
 /// (17) were refused while their call parameters sat in `reads`, and are
 /// registered now that call parameters are declared on the def (`params`).
 #[test]
@@ -164,13 +164,12 @@ fn every_one_of_the_fifty_defs_is_registered_or_refused_by_name() {
             ("document", 3, 3, 0),
             ("erp", 7, 7, 0),
             ("iam_policy", 3, 3, 0),
-            ("sap", 3, 3, 0),
         ]
     );
     let registered: usize = outcomes.iter().map(|o| o.registered().count()).sum();
     let refused: usize = outcomes.iter().map(|o| o.refused().count()).sum();
-    assert_eq!((registered, refused), (56, 0));
-    assert_eq!(registered + refused, 56);
+    assert_eq!((registered, refused), (53, 0));
+    assert_eq!(registered + refused, 53);
 }
 
 /// `reads` and `writes` of every def name stored fields of the def's class
@@ -374,11 +373,11 @@ fn a_guard_over_a_call_parameter_is_refused_by_name() {
     );
 }
 
-/// The behaviour arm (right half of `class :: F###`) of every one of the 56
+/// The behaviour arm (right half of `class :: F###`) of every one of the 53
 /// defs, by identity, in table order: the canonical ledger as it was handed
 /// out (`0xF001` upward). Pinned here and in `ogar_vocab::arm_ledger`'s own
 /// tests; independent of the consumer.
-const GOLDEN_ARMS: [(&str, u16); 56] = [
+const GOLDEN_ARMS: [(&str, u16); 53] = [
     ("ogit-ocr/textline::action_def::recognize_line", 0xF001),
     ("ogit-ocr/page_image::action_def::recognize_page", 0xF002),
     (
@@ -489,6 +488,11 @@ const GOLDEN_ARMS: [(&str, u16); 56] = [
         "ogit-auth/group_membership::action_def::preview_lifecycle",
         0xF035,
     ),
+];
+
+/// The arms of the retired sap table: still in the ledger (append-only),
+/// never a live def.
+const RETIRED_ARMS: [(&str, u16); 3] = [
     (
         "ogit-erp/sap_polyfill::action_def::record_time_entry",
         0xF036,
@@ -501,12 +505,12 @@ fn all_defs() -> Vec<ActionDef> {
     domain_tables().iter().flat_map(|t| (t.actions)()).collect()
 }
 
-/// The arm is the def's own number: the 56 arms are pinned, every one is in
+/// The arm is the def's own number: the 53 live arms are pinned, every one is in
 /// `0xF001..=0xFFFF`, and a refused row keeps its arm as its id.
 #[test]
 fn the_behaviour_arms_of_the_fifty_defs_are_pinned() {
     let defs = all_defs();
-    assert_eq!(defs.len(), 56);
+    assert_eq!(defs.len(), 53);
     for (def, (identity, arm)) in defs.iter().zip(GOLDEN_ARMS) {
         assert_eq!(def.identity, identity, "the golden list is in table order");
         assert_eq!(canonical_arm(&def.identity), Some(arm), "{identity}");
@@ -514,8 +518,16 @@ fn the_behaviour_arms_of_the_fifty_defs_are_pinned() {
     }
     let (_, outcomes) = census();
     let rows: Vec<_> = outcomes.iter().flat_map(|o| o.rows.iter()).collect();
-    assert_eq!(rows.len(), 56);
+    assert_eq!(rows.len(), 53);
+    // The ledger keeps the three retired sap lines after the live ones.
     assert_eq!(CANONICAL.len(), 56);
+    for (identity, arm) in RETIRED_ARMS {
+        assert_eq!(canonical_arm(identity), Some(arm), "{identity}");
+        assert!(
+            defs.iter().all(|d| d.identity != identity),
+            "{identity} is retired"
+        );
+    }
     for (row, (_, arm)) in rows.iter().zip(GOLDEN_ARMS) {
         assert_eq!(row.id, MethodId(u32::from(arm)), "{}", row.predicate);
         if let Ok(reg) = &row.result {
@@ -551,7 +563,7 @@ fn every_registered_id_is_class_over_an_f_arm_and_unique() {
             assert!(seen.insert(reg.behaviour), "{:#x} twice", reg.behaviour);
         }
     }
-    assert_eq!(seen.len(), 56);
+    assert_eq!(seen.len(), 53);
 }
 
 /// One consumer's full ids, pinned: OGAR's canon as the consumer (erp seat,
@@ -673,16 +685,15 @@ fn every_registered_method_resolves_under_its_class() {
             found += 1;
         }
     }
-    assert_eq!(found, 56);
-    // One classid per behaviour: seventeen classes carry them (textline,
+    assert_eq!(found, 53);
+    // One classid per behaviour: sixteen classes carry them (textline,
     // page_image, page_layout, ocr_renderer, document, patient, diagnosis,
     // lab_value, medication, treatment, vital_sign, osm_node, osm_way,
-    // erp_polyfill, auth_store, group_membership, sap_polyfill), 56
-    // behaviours in all.
-    assert_eq!(store.class_count(), 56);
+    // erp_polyfill, auth_store, group_membership), 53 behaviours in all.
+    assert_eq!(store.class_count(), 53);
 }
 
-/// Every registered method carries an effect class, the 56 are all
+/// Every registered method carries an effect class, the 53 are all
 /// `ExternalHost` (`External` defs naming no stored-field effect), and no method whose class is not
 /// F000-admissible carries F000 effects: a write, lifecycle step, transaction
 /// or external call is dispatched through the gate, never run as a fold.
@@ -719,7 +730,7 @@ fn every_registered_method_carries_an_effect_class_and_only_folds_may_carry_f000
     }
     assert_eq!(
         by_class,
-        std::collections::BTreeMap::from([("external_host", 56)])
+        std::collections::BTreeMap::from([("external_host", 53)])
     );
     // The 17 ocr and document defs were LifecycleWrite while their output
     // names sat in `writes`; those are call results now, so they are
