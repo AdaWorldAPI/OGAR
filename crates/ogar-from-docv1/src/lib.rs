@@ -141,7 +141,12 @@ struct V1Field {
 
 /// Quantize one pixel coordinate onto `0..=255` against its axis `span`
 /// (page width or height). `span == 0` (a degenerate page) collapses to 0.
-fn q(v: i32, span: u32) -> u8 {
+///
+/// Public so a consumer that holds a pixel position on the same page (a
+/// sentence box, a click) can place it on the rails exactly as this
+/// conversion placed the regions.
+#[must_use]
+pub fn quantize_px(v: i32, span: u32) -> u8 {
     if span == 0 {
         return 0;
     }
@@ -153,12 +158,12 @@ fn q(v: i32, span: u32) -> u8 {
 fn rail_bbox(b: [i32; 4], w: u32, h: u32) -> BBoxRail {
     BBoxRail {
         tl: Rail {
-            x: q(b[0], w),
-            y: q(b[1], h),
+            x: quantize_px(b[0], w),
+            y: quantize_px(b[1], h),
         },
         br: Rail {
-            x: q(b[2], w),
-            y: q(b[3], h),
+            x: quantize_px(b[2], w),
+            y: quantize_px(b[3], h),
         },
     }
 }
