@@ -27,6 +27,8 @@
 //! ([`emit_styled`], Pandoc's `custom-style`) and ask for a page break
 //! ([`emit_page_break`]); it sets no font, size or colour itself.
 
+use ogar_doc_ir::DocPage;
+use ogar_doc_ir::area::{AreaMap, resolve};
 use ogar_render_askama::FieldView;
 
 /// Escape a text run for literal interpolation into Pandoc Markdown.
@@ -200,6 +202,32 @@ pub fn emit_page_break() -> String {
     "\n```{=openxml}\n<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>\n```\n\n".to_string()
 }
 
+/// Emit one observed page through an area map: each top-level region's text
+/// in reading order, wrapped in the style its area reading names. A region no
+/// reading selects is plain text in the reference document's body style.
+///
+/// The map is the only place a style name comes from, so the screen, the
+/// causal edges and this projection read one meaning per area
+/// (`ogar_doc_ir::area`). A reading whose style [`emit_styled`] would refuse
+/// cannot reach this function: [`AreaMap::validate`] rejects it at load.
+/// Regions without text (figures, pure containers) and tables are skipped;
+/// tables go through [`emit_grid`].
+#[must_use]
+pub fn emit_page(page: &DocPage, map: &AreaMap) -> String {
+    let mut out = String::new();
+    for area in resolve(map, page) {
+        let Some(text) = area.region.text.as_deref() else {
+            continue;
+        };
+        let plain = emit_text(text);
+        match area.reading.and_then(|r| emit_styled(&r.style, &plain)) {
+            Some(styled) => out.push_str(&styled),
+            None => out.push_str(&plain),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +357,41 @@ mod tests {
         assert!(
             b.contains("```{=openxml}") && b.contains("w:type=\"page\""),
             "{b}"
+        );
+    }
+
+    #[test]
+    fn emit_page_styles_each_bound_area_and_leaves_the_body_plain() {
+        use ogar_doc_ir::area::{DIN5008_LETTER_B_JSON, area_map_from_json};
+        use ogar_doc_ir::{BBoxRail, Rail, Region, RegionKind};
+        let r = |order: u16, x0: u8, y0: u8, x1: u8, y1: u8, text: &str| Region {
+            kind: RegionKind::Text,
+            bbox: BBoxRail {
+                tl: Rail { x: x0, y: y0 },
+                br: Rail { x: x1, y: y1 },
+            },
+            reading_order: order,
+            text: Some(text.into()),
+            cells: Vec::new(),
+            children: Vec::new(),
+        };
+        let page = DocPage {
+            number: 0,
+            width: 2480,
+            height: 3508,
+            regions: vec![
+                r(0, 28, 45, 110, 72, "Frau Erika Beispiel"),
+                r(1, 28, 84, 200, 92, "Rechnung 4711"),
+                r(2, 28, 105, 228, 200, "Sehr geehrte Frau Beispiel"),
+            ],
+        };
+        let map = area_map_from_json(DIN5008_LETTER_B_JSON).unwrap();
+        let md = emit_page(&page, &map);
+        assert_eq!(
+            md,
+            "\n::: {custom-style=\"letter-address\"}\nFrau Erika Beispiel\n:::\n\n\
+             \n::: {custom-style=\"letter-subject\"}\nRechnung 4711\n:::\n\n\
+             \nSehr geehrte Frau Beispiel\n\n"
         );
     }
 }

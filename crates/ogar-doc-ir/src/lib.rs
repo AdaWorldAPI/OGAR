@@ -85,6 +85,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod area;
 pub mod compose;
 pub mod layout;
 #[cfg(feature = "classview")]
