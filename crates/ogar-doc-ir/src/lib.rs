@@ -66,6 +66,12 @@
 //! `D-DOC-IR-SECOND-RETINA` **A3 brick** (`ClassView × WideFieldMask`, "same
 //! brick as Klickwege — no new DSL") plus an `ObjectRef` + a `ResolutionMode`.
 //!
+//! Presentation lives in the sibling [`layout`] module, beside the composition
+//! and never inside it: a `DocTheme` (a customer's page format, named styles,
+//! role styles, running header and footer) and a `DocLayout` binding one
+//! composition to a theme (style overrides, page breaks, table repetition and
+//! grouping). Both are typed data that renderers lower; `DocNode` is unchanged.
+//!
 //! # Refinements this crate makes to the plan's P6 sketch (building validated the spec)
 //!
 //! - **Enums are EXHAUSTIVE, not `#[non_exhaustive]`.** A closed vocabulary
@@ -80,6 +86,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod compose;
+pub mod layout;
 #[cfg(feature = "classview")]
 pub mod project;
 #[cfg(feature = "classview")]
