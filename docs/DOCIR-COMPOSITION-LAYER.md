@@ -386,6 +386,40 @@ parsing · composition `DocNode` · `DocOp` · `FieldView` enum +
 >   `FieldView::Table(TableView)` widening remains the askama-side spelling.
 >   It is still unbuilt.
 
+> **2026-12-04: page layout and corporate design are a sibling layer, not
+> `DocNode` kinds.** Status: VERIFIED-IN-CODE
+> (`crates/ogar-doc-ir/src/layout.rs`). Decision: Linear EXO-532 (report
+> documents render from the resolved composition through output adapters;
+> the layout layer is owned by OGAR, never by a renderer).
+>
+> The renderers need a page format, styles, a running header and footer,
+> repeated table headers and page breaks. None of that is document
+> structure, so it does not widen the closed node vocabulary:
+> - **`DocTheme`** (`doc-theme.v1`) is a customer's corporate design,
+>   independent of any document. It holds the page format in tenths of a
+>   millimetre, named text styles (font family, size in tenths of a point,
+>   bold, italic, colour, alignment, top and bottom rules), the style each
+>   role uses (body, title, headings by depth, table header and cell, page
+>   header and footer), and header/footer content as closed tokens: text,
+>   page number, page count, date, and a brand asset by key.
+> - **`DocLayout`** (`doc-layout.v1`) binds one composition to a theme with
+>   per-node hints keyed by `NodeId`: a style override, `break_before`, and
+>   for an `ObjectSlot` a repeated header row and an optional `group_by` field
+>   position. It is validated against the composition it styles. A grouping
+>   field must be one the slot's masks select, and a page break may not sit on
+>   the root or a text run.
+>
+> Consequences:
+> - `doc-compose.v1` documents load unchanged, and a composition stays valid
+>   without a layout. The §3 `PageBreak` node kind is not needed for paged
+>   output: a break is a hint on a block. Keeping it as a planned kind costs
+>   nothing until a document needs a break that belongs to its structure.
+> - Both layers are typed, with no free-form map and no renderer syntax (IR
+>   test 3 and test 6, `docs/OGAR-AS-IR.md` §3). A renderer lowers what it can
+>   express and drops the rest, as a back-end does.
+> - Not yet wired: no renderer reads a layout yet. The Typst, ferroreport and
+>   Pandoc lowerings are the follow-up steps in EXO-532.
+
 ## §9 Gates & sequencing
 
 - **IR gate:** `docs/OGAR-AS-IR.md` MUST be read before the composition
