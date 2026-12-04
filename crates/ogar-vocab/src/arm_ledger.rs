@@ -64,7 +64,9 @@
 //! erp (7), numbered `0xF001` upward with no gap. That order is only how the
 //! numbers were first handed out; it does not constrain later lines.
 //! The iam_policy table (3) followed as `0xF033..=0xF035`, then the sap table
-//! (3) as `0xF036..=0xF038`.
+//! (3) as `0xF036..=0xF038`. The sap table was retired on 2026-12-04 (SAP is
+//! alias tables over the ERP table's methods); its three lines stay, as every
+//! retired def's line does, and those arms are never handed out again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -548,7 +550,8 @@ mod tests {
                 n += 1;
             }
         }
-        assert_eq!(n, 56);
+        // 56 ledger lines, 53 live defs: the three retired sap lines stay.
+        assert_eq!(n, 53);
     }
 
     #[test]

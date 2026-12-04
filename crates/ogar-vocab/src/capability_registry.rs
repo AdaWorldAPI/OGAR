@@ -230,12 +230,11 @@ pub fn domain_tables() -> Vec<DomainTable> {
             entries: iam_policy_entries,
             actions: crate::iam_policy_actions::iam_policy_actions,
         },
-        DomainTable {
-            domain: "sap",
-            expected_executors: crate::sap_actions::SAP_EXPECTED_EXECUTORS,
-            entries: sap_entries,
-            actions: crate::sap_actions::sap_actions,
-        },
+        // No `sap` table: SAP is alias tables over the ERP table's methods on
+        // the `erp_polyfill` seat (`0x020C`), executed by `erp-ledger`
+        // (erp-rs `docs/proposals/sap-adapters-as-dt64-polyfill.md` §P0
+        // decisions 2 and 3, reaffirmed 2026-12-04). The `sap` table that
+        // briefly sat here is retired; its arm lines stay in the ledger.
     ]
 }
 
@@ -463,13 +462,6 @@ fn iam_policy_entries() -> Vec<(String, u16)> {
     entries_from_actions(&crate::iam_policy_actions::iam_policy_actions())
 }
 
-/// SAP domain rows ([`crate::sap_actions`], the lance-graph-sap table),
-/// derived through the same generic [`entries_from_actions`] path. All rows
-/// bind the `sap_polyfill` seat (`0x020D`), never a shared concept.
-fn sap_entries() -> Vec<(String, u16)> {
-    entries_from_actions(&crate::sap_actions::sap_actions())
-}
-
 /// A green hot-plug resolution: the `(concept, classid)` vocab rows and the
 /// sorted capability names for exactly the hot-plugged ids.
 pub type HotplugActivation = (Vec<(&'static str, u16)>, Vec<String>);
@@ -694,63 +686,53 @@ mod hotplug_tests {
         ));
     }
 
-    /// The SAP table: `resolve_hotplug("lance-graph-sap", …)` is green and
-    /// returns the `sap_polyfill` seat row plus exactly its three
-    /// capabilities — none of the ERP seat's, though three names are shared.
+    /// The `sap_polyfill` seat (`0x020D`) is dormant: minted, with no table,
+    /// so it answers `NoCapabilitiesFor` for every consumer. The SAP
+    /// behaviour it briefly carried is the ERP table's, executed by
+    /// `erp-ledger`; a SAP consumer resolves those through the ERP seat.
     #[test]
-    fn sap_hotplug_resolves_vocab_and_actions() {
-        let (concepts, caps) = resolve_hotplug(
-            "lance-graph-sap",
-            crate::sap_actions::SAP_SUBJECT_CLASSIDS,
-            crate::sap_actions::SAP_ACTION_NAMES,
-        )
-        .expect("sap hot-plug drifted from the authoritative table");
-        assert_eq!(
-            concepts,
-            vec![("sap_polyfill", crate::class_ids::SAP_POLYFILL)]
-        );
-        assert_eq!(caps, vec!["emit_row", "read_entry", "record_time_entry"]);
-    }
-
-    /// The two seats stay each other's: neither consumer activates the
-    /// other's seat, and a capability name shared between the tables does not
-    /// carry across.
-    #[test]
-    fn sap_and_erp_seats_do_not_cross() {
-        assert!(matches!(
-            resolve_hotplug(
-                "erp-ledger",
-                crate::sap_actions::SAP_SUBJECT_CLASSIDS,
-                crate::sap_actions::SAP_ACTION_NAMES,
-            ),
-            Err(HotplugDrift::UnexpectedConsumer(_))
-        ));
-        assert!(matches!(
-            resolve_hotplug(
-                "lance-graph-sap",
-                crate::erp_actions::ERP_SUBJECT_CLASSIDS,
-                crate::sap_actions::SAP_ACTION_NAMES,
-            ),
-            Err(HotplugDrift::UnexpectedConsumer(_))
-        ));
-        let mut extra = crate::sap_actions::SAP_ACTION_NAMES.to_vec();
-        extra.push("post_entry"); // an ERP-seat capability, not a SAP one
-        assert!(matches!(
-            resolve_hotplug(
-                "lance-graph-sap",
-                crate::sap_actions::SAP_SUBJECT_CLASSIDS,
-                &extra,
-            ),
-            Err(HotplugDrift::Undeclared(c)) if c == "post_entry"
-        ));
-        // erp-ledger's own resolution is unchanged by the SAP table.
+    fn the_dormant_sap_seat_answers_no_capabilities() {
+        for consumer in ["lance-graph-sap", "erp-ledger"] {
+            assert_eq!(
+                resolve_hotplug(consumer, &[crate::class_ids::SAP_POLYFILL], &[]),
+                Err(HotplugDrift::NoCapabilitiesFor(0x020D)),
+                "{consumer}"
+            );
+        }
+        // The time-entry behaviour lives on the ERP seat, and only
+        // erp-ledger executes it.
         let (_, erp_caps) = resolve_hotplug(
             "erp-ledger",
             crate::erp_actions::ERP_SUBJECT_CLASSIDS,
             crate::erp_actions::ERP_ACTION_NAMES,
         )
         .expect("erp stays green");
-        assert_eq!(erp_caps.len(), crate::erp_actions::ERP_ACTION_NAMES.len());
+        assert!(erp_caps.iter().any(|c| c == "record_time_entry"));
+        assert!(erp_caps.iter().any(|c| c == "emit_row"));
+        assert!(matches!(
+            resolve_hotplug(
+                "lance-graph-sap",
+                crate::erp_actions::ERP_SUBJECT_CLASSIDS,
+                crate::erp_actions::ERP_ACTION_NAMES,
+            ),
+            Err(HotplugDrift::UnexpectedConsumer(_))
+        ));
+        // The retired table's arm lines stay (append-only ledger) and resolve
+        // to no live def.
+        for id in [
+            "ogit-erp/sap_polyfill::action_def::record_time_entry",
+            "ogit-erp/sap_polyfill::action_def::read_entry",
+            "ogit-erp/sap_polyfill::action_def::emit_row",
+        ] {
+            assert!(crate::arm_ledger::canonical_arm(id).is_some(), "{id}");
+            assert!(
+                domain_tables()
+                    .iter()
+                    .flat_map(|t| (t.actions)())
+                    .all(|d| d.identity != id),
+                "{id} is retired"
+            );
+        }
     }
 
     /// `commercial_document` (0x0202) stays reading-only canon storage for
@@ -912,7 +894,7 @@ mod hotplug_tests {
 
     /// `DomainTable::actions` is the SAME rows `entries` is derived from:
     /// same length, same predicates in the same order, for every table, and
-    /// the seven tables carry 14 / 6 / 20 / 3 / 7 / 3 / 3 defs.
+    /// the six tables carry 14 / 6 / 20 / 3 / 7 / 3 defs.
     #[test]
     fn every_domain_table_exposes_the_defs_its_entries_derive_from() {
         let expected = [
@@ -922,7 +904,6 @@ mod hotplug_tests {
             ("document", 3),
             ("erp", 7),
             ("iam_policy", 3),
-            ("sap", 3),
         ];
         let tables = domain_tables();
         assert_eq!(tables.len(), expected.len());

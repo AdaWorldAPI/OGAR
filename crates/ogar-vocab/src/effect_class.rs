@@ -397,7 +397,7 @@ mod tests {
                     .or_insert(0usize) += 1;
             }
         }
-        // All 56 defs are `External` and name no stored-field effect, so they
+        // All 53 defs are `External` and name no stored-field effect, so they
         // are ExternalHost. ocr 14 + document 3 were LifecycleWrite while their
         // output names sat in `writes`; those are call results now
         // (`ActionDef::results`), so they classify like the name-only tables.
@@ -409,7 +409,6 @@ mod tests {
             (("healthcare", "external_host"), 20),
             (("iam_policy", "external_host"), 3),
             (("ocr", "external_host"), 14),
-            (("sap", "external_host"), 3),
         ]
         .into_iter()
         .collect();
