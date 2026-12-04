@@ -15,3 +15,6 @@ description = "Pandoc Markdown SOURCE emitter over the same FieldView rows the a
 # Markdown TEXT. Running `pandoc` (with a customer's `--reference-doc`) is the
 # consumer's egress step; no Pandoc JSON AST crosses this crate.
 ogar-render-askama = { path = "../ogar-render-askama" }
+# Area maps (`ogar_doc_ir::area`): the page structure is agnostic and the
+# meaning, including the style name an area is given, arrives as data.
+ogar-doc-ir = { path = "../ogar-doc-ir" }

@@ -1,0 +1,36 @@
+{
+  "version": "doc-area-map.v1",
+  "name": "din5008-letter-b",
+  "readings": [
+    {
+      "meaning": "sender",
+      "window": { "tl": { "x": 0, "y": 0 }, "br": { "x": 255, "y": 38 } },
+      "orientation": 0,
+      "style": "letter-sender"
+    },
+    {
+      "meaning": "recipient_address",
+      "window": { "tl": { "x": 24, "y": 39 }, "br": { "x": 128, "y": 77 } },
+      "orientation": 2,
+      "style": "letter-address"
+    },
+    {
+      "meaning": "reference_block",
+      "window": { "tl": { "x": 152, "y": 43 }, "br": { "x": 244, "y": 77 } },
+      "orientation": 6,
+      "style": "letter-reference"
+    },
+    {
+      "meaning": "subject",
+      "window": { "tl": { "x": 24, "y": 78 }, "br": { "x": 232, "y": 99 } },
+      "orientation": 4,
+      "style": "letter-subject"
+    },
+    {
+      "meaning": "page_footer",
+      "window": { "tl": { "x": 0, "y": 233 }, "br": { "x": 255, "y": 255 } },
+      "orientation": 0,
+      "style": "letter-footer"
+    }
+  ]
+}
