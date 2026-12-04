@@ -86,7 +86,7 @@ impl Band {
 
 /// The agnostic address of a top-level region: which page, which band, and
 /// its ordinal among that band's regions in reading order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct AreaAddr {
     /// Zero-based page number ([`DocPage::number`]).
     pub page: u16,
