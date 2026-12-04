@@ -106,12 +106,16 @@ serde = { version = "1.0", features = ["derive"] }
 # datafusion 54 unchanged; `remote` is still required, re-measured on 0.40.0).
 # 2026-11-11 — 14.*/0.41.* (lancedb 0.41.0 pins `lance = "=14.0.2"`; arrow 58 /
 # datafusion 54 unchanged; `remote` kept, not re-checked on 0.41.0).
-lance        = "14.*"
-lancedb      = "0.41.*"
-datafusion   = "54"
-arrow        = "58"
-arrow-array  = "58"
-arrow-schema = "58"
+# 2026-12-04 — 15.*/0.42.*, arrow 59, datafusion 55: lancedb 0.42.1 requires
+# `lance = "=15.0.0"`, arrow `^59.2.0`, datafusion `^55.0.0` (crates.io). This
+# is the first lance bump since 9 that moves arrow and datafusion; it matches
+# lance-graph main. arrow 60 exists but no lancedb release accepts it.
+lance        = "15.*"
+lancedb      = "0.42.*"
+datafusion   = "55"
+arrow        = "59"
+arrow-array  = "59"
+arrow-schema = "59"
 
 # surrealdb fork crates (git deps — for ogar-adapter-surrealql after
 # the rust-version bump in this PR clears the 1.85 -> 1.95 blocker).
