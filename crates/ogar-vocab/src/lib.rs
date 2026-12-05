@@ -1265,7 +1265,8 @@ impl Class {
 ///   0x10XX–0x16XX unassigned
 ///   0x17XX  reserved: Blocks  (visual block-programming vocabulary; consumed
 ///                              by blockly-rs / scratch-rs)
-///   0x18XX+ unassigned
+///   0x18XX  Chess             (game / position / move / piece; Morpheus Chess Studio)
+///   0x19XX+ unassigned
 ///   0xFFXX  reserved: lance-graph hardcoded behaviour (never minted here;
 ///           see [`HARDCODED_BEHAVIOUR`])
 /// ```
@@ -1608,6 +1609,17 @@ const CODEBOOK: &[(&str, u16)] = &[
     // bearing, and a turn matrix, resolved by ClassView — and there is
     // otherwise no byte on disk distinguishing the two readings.
     ("osm_street_node", 0x0F0B),
+    // ── 0x18XX — Chess domain (operator ruling 2026-12-05) ──
+    // The first world the Morpheus Chess Studio checks independently. The
+    // domain root 0x1800 carries no row. Board and square are addressed
+    // structure (a square is a DR64 ordinal), not concepts. A player is not
+    // minted here: a historical player in a PGN must never acquire an IAM
+    // identity. Evaluation, search, principal variation and evidence are
+    // generic reasoning artifacts, never chess concepts.
+    ("chess_game", 0x1801),
+    ("chess_position", 0x1802),
+    ("chess_move", 0x1803),
+    ("chess_piece", 0x1804),
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Container KINDS only, per the 0x08XX OCR precedent: the concrete
     // VIC-II/SID/CIA registers and the 6502 mnemonics are CONTENT rows
@@ -1839,6 +1851,13 @@ pub enum ConceptDomain {
     /// while a GPL consumer links it freely, and lets the GPL boundary sit
     /// entirely in the consumer repo.
     BinaryLifting,
+    /// `0x18XX` — **Chess**: game, position, move and piece (operator
+    /// ruling 2026-12-05, the Morpheus Chess Studio's calibration world;
+    /// `docs/CHESS-TRANSCODING.md`). A piece's identity is distinct from
+    /// the square it occupies; a move is a contextual transition record,
+    /// distinct from the behaviour that executes it. Chess behaviour is not
+    /// minted here: the consumer hot-plugs it.
+    Chess,
     /// `0xC6XX` — **MMIO hardware platform**: memory-mapped hardware as
     /// addressable ontology — chip, register, ROM image, memory map. The
     /// slot number is deliberate: **C6, one hex digit short of the C64**
@@ -1959,7 +1978,7 @@ pub enum ConceptDomain {
     /// it up.
     Form,
     /// Any high-byte slot not yet assigned a domain (`0x06XX`,
-    /// `0x10XX`–`0x16XX`, `0x18XX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
+    /// `0x10XX`–`0x16XX`, `0x19XX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
     /// `0xC5XX`, `0xC7XX`+).
     Unassigned,
 }
@@ -2002,6 +2021,7 @@ pub fn canonical_concept_domain(id: u16) -> ConceptDomain {
         0x0E => ConceptDomain::Genetics,
         0x0F => ConceptDomain::Geo,
         0x17 => ConceptDomain::Blocks,
+        0x18 => ConceptDomain::Chess,
         0x90 => ConceptDomain::Reference,
         0x91 => ConceptDomain::Disease,
         0x92 => ConceptDomain::Phenomenology,
@@ -2598,6 +2618,22 @@ pub mod class_ids {
     // domain-wise; q2 = 0x01 → `0x0701` is OSINT-for-q2, not a concept —
     // operator ruling 2026-07-02; see the CODEBOOK section note). ──
 
+    // ── 0x18XX — Chess domain ──
+
+    /// `chess_game` (`0x1801`) — one game: its participants, its result and
+    /// the sequence of its positions.
+    pub const CHESS_GAME: u16 = 0x1801;
+    /// `chess_position` (`0x1802`) — one position: the board occupancy plus
+    /// side to move, castling rights, en-passant square and clocks.
+    pub const CHESS_POSITION: u16 = 0x1802;
+    /// `chess_move` (`0x1803`) — a contextual transition record from one
+    /// position to the next. The behaviour that executes a move is not
+    /// this concept.
+    pub const CHESS_MOVE: u16 = 0x1803;
+    /// `chess_piece` (`0x1804`) — a piece with an identity that survives a
+    /// change of square; the square it stands on is occupancy, not identity.
+    pub const CHESS_PIECE: u16 = 0x1804;
+
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Kind slots only (the 0x08XX rule): concrete registers and opcodes
     // are content rows, never concept slots.
@@ -2753,6 +2789,11 @@ pub mod class_ids {
         ("osm_gpx_trace", OSM_GPX_TRACE),
         ("osm_user", OSM_USER),
         ("osm_street_node", OSM_STREET_NODE),
+        // 0x18XX — Chess
+        ("chess_game", CHESS_GAME),
+        ("chess_position", CHESS_POSITION),
+        ("chess_move", CHESS_MOVE),
+        ("chess_piece", CHESS_PIECE),
         // 0xC6XX — MMIO hardware platform
         ("mmio_chip", MMIO_CHIP),
         ("mmio_register", MMIO_REGISTER),
@@ -3712,6 +3753,11 @@ pub fn all_promoted_classes() -> Vec<Class> {
         osm_gpx_trace(),
         osm_user(),
         osm_street_node(),
+        // 0x18XX — Chess, in class_ids::ALL order.
+        chess_game(),
+        chess_position(),
+        chess_move(),
+        chess_piece(),
         // 0xC6XX — MMIO hardware platform, in class_ids::ALL order.
         mmio_chip(),
         mmio_register(),
@@ -5587,6 +5633,46 @@ pub fn tenant_credential() -> Class {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// 0x18XX — Chess builders (operator ruling 2026-12-05).
+// ─────────────────────────────────────────────────────────────────────
+
+/// `chess_game` (`0x1801`) — one game.
+#[must_use]
+pub fn chess_game() -> Class {
+    let mut c = Class::new("ChessGame");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("chess_game".to_string());
+    c
+}
+
+/// `chess_position` (`0x1802`) — one position.
+#[must_use]
+pub fn chess_position() -> Class {
+    let mut c = Class::new("ChessPosition");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("chess_position".to_string());
+    c
+}
+
+/// `chess_move` (`0x1803`) — a contextual transition record.
+#[must_use]
+pub fn chess_move() -> Class {
+    let mut c = Class::new("ChessMove");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("chess_move".to_string());
+    c
+}
+
+/// `chess_piece` (`0x1804`) — a piece, identity distinct from occupancy.
+#[must_use]
+pub fn chess_piece() -> Class {
+    let mut c = Class::new("ChessPiece");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("chess_piece".to_string());
+    c
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // 0xC6XX — MMIO hardware-platform builders (C64 = founding tenant).
 // Kind-level containers only: registers/opcodes are content rows.
 // ─────────────────────────────────────────────────────────────────────
@@ -6647,7 +6733,9 @@ mod tests {
         assert_eq!(canonical_concept_domain(0x1600), ConceptDomain::Unassigned);
         assert_eq!(canonical_concept_domain(0x1701), ConceptDomain::Blocks);
         assert_eq!(canonical_concept_domain(0x17FF), ConceptDomain::Blocks);
-        assert_eq!(canonical_concept_domain(0x1800), ConceptDomain::Unassigned);
+        assert_eq!(canonical_concept_domain(0x1800), ConceptDomain::Chess);
+        assert_eq!(canonical_concept_domain(0x18FF), ConceptDomain::Chess);
+        assert_eq!(canonical_concept_domain(0x1900), ConceptDomain::Unassigned);
         // ── The C-band (operator ruling 2026-08-18): strata ABOVE the Rust
         // substrate. All three reserved-empty; the magnitude is the point —
         // a higher slot means a higher layer, not a later mint.
@@ -6682,7 +6770,7 @@ mod tests {
         // Pinned so a transposition anywhere in the chain fails here first.
         assert_eq!(canonical_concept_domain(0x0C01), ConceptDomain::Automation);
         assert_eq!(canonical_concept_domain(0xC001), ConceptDomain::JavaRuntime);
-        // Trailing unassigned tail (0x18+, minus the C-band above).
+        // Trailing unassigned tail (0x19+, minus the C-band above).
         assert_eq!(canonical_concept_domain(0xFFFF), ConceptDomain::Unassigned);
     }
 
