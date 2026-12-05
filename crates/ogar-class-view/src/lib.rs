@@ -82,6 +82,10 @@ use ogar_vocab::{
     bone,
     canonical_concept_id,
     charset,
+    chess_game,
+    chess_move,
+    chess_piece,
+    chess_position,
     commercial_document,
     commercial_line_item,
     crm_call,
@@ -341,6 +345,11 @@ fn all_canonical_classes() -> Vec<(&'static str, Class)> {
         ("osm_gpx_trace", osm_gpx_trace()),
         ("osm_user", osm_user()),
         ("osm_street_node", osm_street_node()),
+        // ── 0x18XX — Chess ──
+        ("chess_game", chess_game()),
+        ("chess_position", chess_position()),
+        ("chess_move", chess_move()),
+        ("chess_piece", chess_piece()),
         // ── 0xC6XX — MMIO hardware-platform (C64 = founding tenant) ──
         ("mmio_chip", mmio_chip()),
         ("mmio_register", mmio_register()),
