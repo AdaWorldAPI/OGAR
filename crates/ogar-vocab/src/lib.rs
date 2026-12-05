@@ -1266,7 +1266,9 @@ impl Class {
 ///   0x17XX  reserved: Blocks  (visual block-programming vocabulary; consumed
 ///                              by blockly-rs / scratch-rs)
 ///   0x18XX  Chess             (game / position / move / piece; Morpheus Chess Studio)
-///   0x19XX+ unassigned
+///   0x19XX–0xEFXX see the domain table; unassigned slots stay free
+///   0xF0XX–0xFEXX  reserved: lance-graph global polyfill families (never
+///           minted here; see [`GLOBAL_POLYFILL_FAMILY_FLOOR`])
 ///   0xFFXX  reserved: lance-graph hardcoded behaviour (never minted here;
 ///           see [`HARDCODED_BEHAVIOUR`])
 /// ```
@@ -1999,6 +2001,53 @@ pub const HARDCODED_BEHAVIOUR: u16 = 0xFFFF;
 
 /// The high byte of [`HARDCODED_BEHAVIOUR`]: the reserved block `0xFFXX`.
 pub const HARDCODED_BEHAVIOUR_DOMAIN: u16 = HARDCODED_BEHAVIOUR >> 8;
+
+/// The floor of the global polyfill families: the left half
+/// `0xF000..=0xFFFF` (owner ruling 2026-12-05; lance-graph
+/// `lance_graph_contract::polyfill_family`).
+///
+/// A left half in this range names a pattern shared by every consumer, not a
+/// concept: `0xFFFF` ([`HARDCODED_BEHAVIOUR`]) is the core algebra, and
+/// `0xF000..=0xFFFE` the other global families (ONNX, TFLite, later work time,
+/// doc-ir, RBAC, tickets). lance-graph's public family ledger assigns them,
+/// and their behaviour is public: access is decided by the calling consumer's
+/// RBAC. A concept for one consumer's behaviour is minted below this floor
+/// and pulled through hotplug.
+///
+/// No [`CODEBOOK`] row and no [`class_ids::ALL`] row may land at or above it
+/// (`no_codebook_row_lands_in_the_global_polyfill_families`), and
+/// [`canonical_concept_domain`] answers [`ConceptDomain::Unassigned`] for the
+/// whole range, so the domain enum and its lance-graph mirror are unchanged.
+pub const GLOBAL_POLYFILL_FAMILY_FLOOR: u16 = 0xF000;
+
+/// Whether `id` lies in the reserved global polyfill family range.
+#[must_use]
+pub const fn is_global_polyfill_family(id: u16) -> bool {
+    id >= GLOBAL_POLYFILL_FAMILY_FLOOR
+}
+
+/// The public registration of the global polyfill families: `(left half,
+/// name)` in ledger order, mirroring lance-graph's
+/// `lance_graph_contract::polyfill_family::FAMILIES`. Append-only; an entry is
+/// never renumbered or removed. `lance-graph-ogar` pins both lists equal, so
+/// a family registered on one side only fails a build.
+///
+/// A family is listed here so OGAR and every consumer can name it; it is never
+/// a [`CODEBOOK`] row (no concept is minted for it) and carries no access gate.
+pub const GLOBAL_POLYFILL_FAMILIES: &[(u16, &str)] = &[
+    (HARDCODED_BEHAVIOUR, "core"),
+    (0xFFFE, "onnx"),
+    (0xFFFD, "tflite"),
+];
+
+/// The registered global polyfill family named by a left half, if any.
+#[must_use]
+pub fn global_polyfill_family(left: u16) -> Option<&'static str> {
+    GLOBAL_POLYFILL_FAMILIES
+        .iter()
+        .find(|(l, _)| *l == left)
+        .map(|(_, name)| *name)
+}
 
 /// Resolve a canonical id's [`ConceptDomain`] from its high byte. Pure +
 /// deterministic + O(1) — no table lookup needed.
@@ -6373,6 +6422,49 @@ mod tests {
             canonical_concept_domain(HARDCODED_BEHAVIOUR),
             ConceptDomain::Unassigned
         );
+    }
+
+    #[test]
+    fn no_codebook_row_lands_in_the_global_polyfill_families() {
+        // lance-graph's family ledger is the authority for the left half
+        // 0xF000..=0xFFFF; a concept here would collide with a family.
+        let mut rows = 0;
+        for (name, id) in CODEBOOK.iter().chain(class_ids::ALL.iter()) {
+            assert!(
+                !is_global_polyfill_family(*id),
+                "{name} ({id:#06x}) landed in the reserved 0xF000..=0xFFFF range"
+            );
+            rows += 1;
+        }
+        assert!(rows > 100, "the scan read {rows} rows");
+        for high in 0xF0..=0xFFu16 {
+            assert_eq!(
+                canonical_concept_domain(high << 8),
+                ConceptDomain::Unassigned,
+                "domain assigned at {high:#04x}XX"
+            );
+        }
+        assert!(is_global_polyfill_family(HARDCODED_BEHAVIOUR));
+        assert!(!is_global_polyfill_family(0xEFFF));
+    }
+
+    #[test]
+    fn the_global_family_registration_is_pinned_and_in_range() {
+        assert_eq!(
+            GLOBAL_POLYFILL_FAMILIES,
+            &[(0xFFFF, "core"), (0xFFFE, "onnx"), (0xFFFD, "tflite")]
+        );
+        for (i, (left, name)) in GLOBAL_POLYFILL_FAMILIES.iter().enumerate() {
+            assert!(is_global_polyfill_family(*left), "{name}");
+            assert!(
+                GLOBAL_POLYFILL_FAMILIES[..i]
+                    .iter()
+                    .all(|(l, n)| l != left && n != name)
+            );
+            assert_eq!(canonical_concept_name(*left), None, "{name}");
+        }
+        assert_eq!(global_polyfill_family(0xFFFE), Some("onnx"));
+        assert_eq!(global_polyfill_family(0xF123), None);
     }
 
     #[test]
