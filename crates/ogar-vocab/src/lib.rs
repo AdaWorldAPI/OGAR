@@ -1266,7 +1266,10 @@ impl Class {
 ///   0x17XX  reserved: Blocks  (visual block-programming vocabulary; consumed
 ///                              by blockly-rs / scratch-rs)
 ///   0x18XX  Chess             (game / position / move / piece; Morpheus Chess Studio)
-///   0x19XX+ unassigned
+///   0x19XX–0xEFXX see the domain table; unassigned slots stay free
+///   0xF0XX–0xFEXX  reserved: never minted here (owner, 2026-12-05: the left
+///           half 0xF000..=0xFFFF is reserved; pinned by
+///           `no_codebook_row_lands_in_the_reserved_left_range`)
 ///   0xFFXX  reserved: lance-graph hardcoded behaviour (never minted here;
 ///           see [`HARDCODED_BEHAVIOUR`])
 /// ```
@@ -6373,6 +6376,30 @@ mod tests {
             canonical_concept_domain(HARDCODED_BEHAVIOUR),
             ConceptDomain::Unassigned
         );
+    }
+
+    /// The left half `0xF000..=0xFFFF` is reserved (owner, 2026-12-05): no
+    /// codebook or class-id row may land in it, and no concept domain is
+    /// assigned there. Nothing in the range is assigned by this crate.
+    #[test]
+    fn no_codebook_row_lands_in_the_reserved_left_range() {
+        let reserved = 0xF000..=0xFFFFu16;
+        let mut rows = 0;
+        for (name, id) in CODEBOOK.iter().chain(class_ids::ALL.iter()) {
+            assert!(
+                !reserved.contains(id),
+                "{name} ({id:#06x}) landed in the reserved 0xF000..=0xFFFF range"
+            );
+            rows += 1;
+        }
+        assert!(rows > 100, "the scan read {rows} rows");
+        for high in 0xF0..=0xFFu16 {
+            assert_eq!(
+                canonical_concept_domain(high << 8),
+                ConceptDomain::Unassigned,
+                "domain assigned at {high:#04x}XX"
+            );
+        }
     }
 
     #[test]
