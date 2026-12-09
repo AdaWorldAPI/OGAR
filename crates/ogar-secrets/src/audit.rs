@@ -273,10 +273,12 @@ const fn outcome_code(o: OutcomeClass) -> (u8, u8) {
 
 /// The canonical bytes of a record: fixed field order, little-endian integers,
 /// length-prefixed strings, one code byte per enum. Version byte first.
+///
+/// Version 2 appends `self_approved` (one byte, 0 or 1) after `run`.
 #[must_use]
 pub fn canonical(r: &AccessRecord) -> Vec<u8> {
     let mut b = Vec::with_capacity(256);
-    b.push(1);
+    b.push(2);
     b.extend_from_slice(&r.at.to_le_bytes());
     put_str(&mut b, &r.subject);
     b.extend_from_slice(&r.tenant.to_le_bytes());
@@ -297,5 +299,6 @@ pub fn canonical(r: &AccessRecord) -> Vec<u8> {
     put_str(&mut b, &r.approver);
     b.extend_from_slice(&r.approver_auth_time.to_le_bytes());
     b.extend_from_slice(r.run.as_bytes());
+    b.push(u8::from(r.self_approved));
     b
 }
