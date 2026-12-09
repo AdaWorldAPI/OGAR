@@ -232,10 +232,17 @@ export function keepFresh(name, everySeconds = 30, staleAfterSeconds = 20) {
       e.preventDefault();
       writeWindowCookie(name)
         .catch(() => {})
+        // Replay on a later task: if the write settles while the original
+        // submit event is still being dispatched, the form is still firing
+        // submission events and the browser silently ignores requestSubmit.
+        .then(() => new Promise((resolve) => setTimeout(resolve, 0)))
         .then(() => {
           form.dataset.ogarPopFresh = "1";
-          form.requestSubmit(e.submitter || undefined);
-          delete form.dataset.ogarPopFresh;
+          try {
+            form.requestSubmit(e.submitter || undefined);
+          } finally {
+            delete form.dataset.ogarPopFresh;
+          }
         });
     },
     true,
