@@ -314,6 +314,24 @@ impl SecretPath {
         Some(Self { segments, joined })
     }
 
+    /// Read a path string back (for a provider loading stored blobs, or a
+    /// conformance test). Accepts only the shape the broker builds, with every
+    /// segment passing the label rule and a numeric tenant.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        let seg: Vec<&str> = s.split('/').collect();
+        let [kv, data, env, tenants, tenant, consumer, source, service] = seg.as_slice() else {
+            return None;
+        };
+        if *kv != "kv" || *data != "data" || *tenants != "tenants" {
+            return None;
+        }
+        let tenant: u64 = tenant.parse().ok()?;
+        // Rebuilding and comparing refuses a tenant written as "01001".
+        let p = Self::build(env, tenant, consumer, source, service)?;
+        (p.joined == s).then_some(p)
+    }
+
     /// The path as one string.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -714,5 +732,21 @@ mod tests {
         assert!(SecretPath::build("lab", 1001, "..", "graph", "app").is_none());
         assert!(SecretPath::build("lab", 1001, "a/b", "graph", "app").is_none());
         assert!(SecretPath::build("lab", 1001, "c", "", "app").is_none());
+    }
+
+    #[test]
+    fn parse_accepts_only_what_build_makes() {
+        let p = "kv/data/lab/tenants/1001/sentinel-rs/graph/app";
+        assert_eq!(SecretPath::parse(p).map(|x| x.joined), Some(p.to_string()));
+        for bad in [
+            "kv/data/lab/tenants/1001/sentinel-rs/graph",
+            "kv/data/lab/tenants/1001/../graph/app",
+            "kv/data/lab/users/1001/sentinel-rs/graph/app",
+            "kv/data/lab/tenants/x1001/sentinel-rs/graph/app",
+            "kv/data/lab/tenants/01001/sentinel-rs/graph/app",
+            "kv/data/lab/tenants/1001/sentinel-rs/graph/app/extra",
+        ] {
+            assert!(SecretPath::parse(bad).is_none(), "{bad}");
+        }
     }
 }
