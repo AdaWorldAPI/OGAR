@@ -74,14 +74,18 @@ async function idbAddOnce(key, value) {
     const req = tx.objectStore(STORE).add(value, key);
     req.onerror = (event) => {
       if (req.error && req.error.name === "ConstraintError") {
-        // Another tab stored a key first; keep the transaction alive.
+        // Another tab stored a key first. preventDefault keeps the
+        // transaction alive; stopPropagation keeps the event from reaching
+        // a transaction-level handler.
         event.preventDefault();
+        event.stopPropagation();
         stored = false;
       }
     };
+    // Any other failure aborts the transaction, so onabort is the one
+    // rejection path; an error event alone is not a failed transaction.
     tx.oncomplete = () => resolve(stored);
     tx.onabort = () => reject(tx.error || req.error);
-    tx.onerror = () => reject(tx.error || req.error);
   });
 }
 
