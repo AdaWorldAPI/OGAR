@@ -225,3 +225,22 @@ fn s5_each_seal_uses_a_fresh_nonce() {
     let b = seal(&KEK, PATH_A, 1, b"same").unwrap();
     assert_ne!(a, b);
 }
+
+/// Disable control: drop `prev` from the hashed bytes. Two chains signed with
+/// the same key (a restarted log, a fork) must not be splicable: an entry from
+/// one, relinked into the other at the same position, fails.
+#[test]
+fn c8_an_entry_from_another_chain_cannot_be_grafted() {
+    let (a, pk) = chain(3);
+    let b = ChainedAudit::new(&SEED, MemoryChain::new());
+    for i in 10..13 {
+        b.record(record(i)).expect("recorded");
+    }
+    let b = b.writer().entries();
+    let mut spliced = a.clone();
+    let mut graft = b[2].clone();
+    graft.prev = a[1].hash;
+    spliced[2] = graft;
+    assert_eq!(verify_chain(&spliced, &pk), Err(ChainBreak::Hash(2)));
+    assert_eq!(verify_chain(&a, &pk), Ok(3));
+}
