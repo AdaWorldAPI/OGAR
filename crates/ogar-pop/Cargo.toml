@@ -1,0 +1,15 @@
+[package]
+name = "ogar-pop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Proof of possession for web sessions: a token or session cookie names a device key the browser generated and cannot export, and the server refuses it without a fresh signature from that key. A copied token or cookie stops working. Ships the browser half as a JS module constant."
+
+[dependencies]
+# Ed25519 verification and SHA-384, from the one encryption surface.
+ogar-encryption = { path = "../ogar-encryption" }
+base64 = "0.22"
+
+[dev-dependencies]
+base64 = "0.22"

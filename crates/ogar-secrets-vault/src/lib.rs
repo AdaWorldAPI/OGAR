@@ -29,50 +29,12 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 
+/// The HTTP seam, defined in `ogar-secrets` and shared with the other providers.
+pub use ogar_secrets::http::{HttpRequest, HttpResponse, HttpTransport, TransportError};
 use ogar_secrets::{CredentialMaterial, CredentialProvider, ProviderError, Redacted, SecretPath};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use zeroize::Zeroizing;
-
-/// One GET request. Header values are wiped when the request is dropped.
-pub struct HttpRequest {
-    /// The full URL.
-    pub url: String,
-    /// Header names and values.
-    pub headers: Vec<(&'static str, Zeroizing<String>)>,
-}
-
-impl fmt::Debug for HttpRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names: Vec<&str> = self.headers.iter().map(|(n, _)| *n).collect();
-        f.debug_struct("HttpRequest")
-            .field("url", &self.url)
-            .field("headers", &names)
-            .finish()
-    }
-}
-
-/// The answer to an [`HttpRequest`]. The body is wiped when dropped.
-pub struct HttpResponse {
-    /// The HTTP status.
-    pub status: u16,
-    /// The body.
-    pub body: Zeroizing<Vec<u8>>,
-}
-
-/// The request got no HTTP answer (connection, TLS or timeout failure).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TransportError;
-
-/// The service's HTTPS client. It must verify the server certificate.
-pub trait HttpTransport {
-    /// Send a GET request.
-    ///
-    /// # Errors
-    ///
-    /// [`TransportError`] when there was no HTTP answer.
-    fn get(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError>;
-}
 
 /// Where the Vault token comes from.
 pub trait VaultToken {
