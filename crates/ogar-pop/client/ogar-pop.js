@@ -226,29 +226,38 @@ export function keepFresh(name, everySeconds = 30, staleAfterSeconds = 20) {
  */
 export async function refreshAndReload(name) {
   const mark = "ogar-pop-refresh";
-  const last = Number(sessionStorage.getItem(mark) || 0);
-  if (Date.now() - last < 15000) {
+  const fail = () => {
     sessionStorage.removeItem(mark);
     const failed = document.getElementById("ogar-pop-failed");
     if (failed) failed.hidden = false;
-    return;
-  }
+  };
+  const last = Number(sessionStorage.getItem(mark) || 0);
+  if (Date.now() - last < 15000) return fail();
   sessionStorage.setItem(mark, String(Date.now()));
-  await writeWindowCookie(name);
+  try {
+    await writeWindowCookie(name);
+  } catch {
+    // No Ed25519 in this browser, or no IndexedDB (private mode): say so
+    // instead of waiting forever.
+    return fail();
+  }
   location.reload();
 }
 
 // Boot from the module's own URL: ?cookie=NAME&mode=keep|refresh.
-if (typeof document !== "undefined" && isSupported()) {
+if (typeof document !== "undefined") {
   const q = new URL(import.meta.url).searchParams;
   const name = q.get("cookie");
   const mode = q.get("mode");
   if (name && /^[A-Za-z0-9_-]+$/.test(name)) {
-    if (mode === "keep") {
+    if (mode === "keep" && isSupported()) {
       // Reaching a normal page means any earlier refresh worked.
       sessionStorage.removeItem("ogar-pop-refresh");
       keepFresh(name);
     }
-    if (mode === "refresh") refreshAndReload(name);
+    if (mode === "refresh") {
+      if (isSupported()) refreshAndReload(name);
+      else document.getElementById("ogar-pop-failed")?.removeAttribute("hidden");
+    }
   }
 }
