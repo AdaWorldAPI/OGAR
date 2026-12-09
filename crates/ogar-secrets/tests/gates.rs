@@ -240,7 +240,7 @@ fn rel<P: ogar_secrets::CredentialProvider>(
 
 fn released(o: BrokerOutcome) -> String {
     match o {
-        BrokerOutcome::Released(m) => m.secret.expose().clone(),
+        BrokerOutcome::Released(m) => m.secret.expose().as_str().to_owned(),
         other => panic!("expected Released, got {other:?}"),
     }
 }

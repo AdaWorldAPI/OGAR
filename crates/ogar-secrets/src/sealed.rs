@@ -157,10 +157,17 @@ impl CredentialProvider for SealedProvider {
                 .ok_or(ProviderError::NotFound)?,
         };
         let mut plain = open(&self.kek, p, v, blob).ok_or(ProviderError::Integrity)?;
-        // Move the buffer out instead of copying it, so no second plaintext
-        // copy is left behind unzeroized.
-        let secret =
-            String::from_utf8(std::mem::take(&mut *plain)).map_err(|_| ProviderError::Integrity)?;
+        // Move the buffer out instead of copying it, so there is never a
+        // second plaintext copy. From here until the material is dropped the
+        // bytes sit under a zeroizing owner: the `String` reuses the same
+        // allocation, and a buffer rejected as UTF-8 is handed back and wiped.
+        let secret = match String::from_utf8(std::mem::take(&mut *plain)) {
+            Ok(s) => Zeroizing::new(s),
+            Err(e) => {
+                drop(Zeroizing::new(e.into_bytes()));
+                return Err(ProviderError::Integrity);
+            }
+        };
         Ok(CredentialMaterial {
             version: v,
             secret: Redacted::new(secret),

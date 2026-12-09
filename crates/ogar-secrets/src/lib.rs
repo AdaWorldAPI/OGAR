@@ -109,6 +109,8 @@ pub use approval::{
 };
 pub use memory::InMemoryProvider;
 pub use sealed::SealedProvider;
+/// Re-exported so callers can name the type of [`CredentialMaterial::secret`].
+pub use zeroize::Zeroizing;
 
 /// The action name asked of `ogar-rbac`. An ACT grant permits every action
 /// name on a class, so the pin that matters is the class.
@@ -393,8 +395,10 @@ impl<T> fmt::Display for Redacted<T> {
 pub struct CredentialMaterial {
     /// The version that was released.
     pub version: u32,
-    /// The secret. Redacted in every format.
-    pub secret: Redacted<String>,
+    /// The secret. Redacted in every format, and wiped when dropped: the
+    /// buffer is zeroized when the material goes away, whether it was used
+    /// or withheld (for example after a failed audit record).
+    pub secret: Redacted<Zeroizing<String>>,
 }
 
 /// Why the broker refused before asking the provider.

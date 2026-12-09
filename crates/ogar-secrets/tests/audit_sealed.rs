@@ -148,7 +148,7 @@ fn path(p: &str) -> ogar_secrets::SecretPath {
 
 fn opened(p: &SealedProvider, at: &str, v: Option<u32>) -> Result<(u32, String), ProviderError> {
     p.fetch(&path(at), v)
-        .map(|m| (m.version, m.secret.expose().clone()))
+        .map(|m| (m.version, m.secret.expose().as_str().to_owned()))
 }
 
 #[test]
@@ -243,4 +243,15 @@ fn c8_an_entry_from_another_chain_cannot_be_grafted() {
     spliced[2] = graft;
     assert_eq!(verify_chain(&spliced, &pk), Err(ChainBreak::Hash(2)));
     assert_eq!(verify_chain(&a, &pk), Ok(3));
+}
+
+#[test]
+fn s6_released_secret_is_held_by_a_zeroizing_owner() {
+    let mut p = SealedProvider::new(KEK);
+    p.put(PATH_A, 1, "synthetic-secret-A-v1").unwrap();
+    let m = p.fetch(&path(PATH_A), None).unwrap();
+    // Type pin: if the field goes back to a plain `String`, which nothing
+    // wipes on drop, this stops compiling.
+    let held: &ogar_secrets::Zeroizing<String> = m.secret.expose();
+    assert_eq!(held.as_str(), "synthetic-secret-A-v1");
 }
