@@ -268,6 +268,8 @@ const HX_VERBS = ["get", "post", "put", "patch", "delete"]
 /** Whether htmx, not the browser, sends this form's submission. */
 function htmxHandles(form, submitter) {
   if (typeof htmx === "undefined") return false;
+  // htmx processes nothing inside hx-disable, so the browser sends that form.
+  if (form.closest("[hx-disable],[data-hx-disable]")) return false;
   if (form.matches(HX_VERBS) || (submitter && submitter.matches(HX_VERBS))) return true;
   const boost = form.closest("[hx-boost],[data-hx-boost]");
   return !!boost && (boost.getAttribute("hx-boost") ?? boost.getAttribute("data-hx-boost")) === "true";
