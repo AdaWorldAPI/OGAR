@@ -83,6 +83,7 @@ impl AssertionVerifier for Stub {
             identity: ident(input),
             strength: AuthStrength::MultiFactor,
             email: None,
+            auth_time: None,
         })
     }
 }

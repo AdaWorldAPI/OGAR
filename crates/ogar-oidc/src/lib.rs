@@ -603,6 +603,21 @@ fn check_time(claims: &Value, now: u64, leeway: u64) -> Result<(), OidcError> {
     Ok(())
 }
 
+/// The optional `auth_time` claim (OIDC Core §2): when the user last actively
+/// authenticated. Absent is `None`; present but not a non-negative integer is
+/// [`OidcError::MissingClaim`]; later than `now` (plus leeway) is
+/// [`OidcError::NotYetValid`], since a login cannot have happened in the future.
+fn auth_time(claims: &Value, now: u64, leeway: u64) -> Result<Option<u64>, OidcError> {
+    let Some(v) = claims.get("auth_time") else {
+        return Ok(None);
+    };
+    let t = v.as_u64().ok_or(OidcError::MissingClaim)?;
+    if t > now.saturating_add(leeway) {
+        return Err(OidcError::NotYetValid);
+    }
+    Ok(Some(t))
+}
+
 impl AssertionVerifier for OidcVerifier {
     type Input = IdToken;
     type Error = OidcError;
@@ -670,6 +685,7 @@ impl AssertionVerifier for OidcVerifier {
         let subject = ExternalSubject::new(sub).map_err(|_| OidcError::MissingClaim)?;
         check_audience(&claims, &client.client_id)?;
         check_time(&claims, input.now_unix, self.leeway_secs)?;
+        let auth_time = auth_time(&claims, input.now_unix, self.leeway_secs)?;
         if let Some(expected) = &input.nonce
             && claims.get("nonce").and_then(Value::as_str) != Some(expected.as_str())
         {
@@ -688,6 +704,7 @@ impl AssertionVerifier for OidcVerifier {
             identity: ExternalIdentity::new(issuer, subject),
             strength: strength(&claims),
             email,
+            auth_time,
         })
     }
 }

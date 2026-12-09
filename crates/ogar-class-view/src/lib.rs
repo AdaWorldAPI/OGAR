@@ -88,6 +88,7 @@ use ogar_vocab::{
     chess_position,
     commercial_document,
     commercial_line_item,
+    credential_approval,
     crm_call,
     crm_campaign,
     crm_company,
@@ -318,6 +319,7 @@ fn all_canonical_classes() -> Vec<(&'static str, Class)> {
         ("group_membership", group_membership()),
         ("license_assignment", license_assignment()),
         ("tenant_credential", tenant_credential()),
+        ("credential_approval", credential_approval()),
         // ── 0x0DXX — HR cluster (closes the final 4-of-11 odoo-rs #14 gap) ──
         ("hr_employee", hr_employee()),
         ("hr_department", hr_department()),

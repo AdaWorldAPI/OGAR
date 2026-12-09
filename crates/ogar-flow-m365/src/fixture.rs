@@ -261,6 +261,7 @@ impl AssertionVerifier for FixtureVerifier {
             ),
             strength: AuthStrength::MultiFactor,
             email: None,
+            auth_time: None,
         })
     }
 }

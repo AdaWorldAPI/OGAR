@@ -51,6 +51,7 @@ impl StubVerifier {
                 identity,
                 strength: AuthStrength::MultiFactor,
                 email: email.map(str::to_string),
+                auth_time: None,
             }),
         }
     }

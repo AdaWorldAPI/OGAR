@@ -1544,6 +1544,10 @@ const CODEBOOK: &[(&str, u16)] = &[
     // `ogar-secrets` broker releases to an authorized workload. The concept
     // names the reference; the secret value is never a row.
     ("tenant_credential", 0x0B0A),
+    // `credential_approval` is one person's MFA-backed approval for the
+    // `ogar-secrets` broker to release a tenant credential for one run or one
+    // schedule. Dual control: a workload grant alone releases nothing.
+    ("credential_approval", 0x0B0B),
     // ── 0x0CXX — Automation domain (the HIRO IT-automation stack) ──
     // One domain spanning the MARS structural CMDB (`ogit.MARS:` —
     // Application/Resource/Software/Machine, the A→R→S→M dependsOn backbone)
@@ -2519,6 +2523,9 @@ pub mod class_ids {
     /// `tenant_credential` (`0x0B0A`) — one tenant-scoped source credential
     /// reference, released only by `ogar-secrets` to an authorized workload.
     pub const TENANT_CREDENTIAL: u16 = 0x0B0A;
+    /// `credential_approval` (`0x0B0B`) — one person's MFA-backed approval of a
+    /// credential release for one run or one schedule (dual control).
+    pub const CREDENTIAL_APPROVAL: u16 = 0x0B0B;
 
     // ── 0x0DXX — HR domain (employment / org / contracts) ──
 
@@ -2764,6 +2771,7 @@ pub mod class_ids {
         ("group_membership", GROUP_MEMBERSHIP),
         ("license_assignment", LICENSE_ASSIGNMENT),
         ("tenant_credential", TENANT_CREDENTIAL),
+        ("credential_approval", CREDENTIAL_APPROVAL),
         // 0x0DXX — HR (employment / org / contracts; closes the final
         // 4-of-11 cross-axis gap from odoo-rs PR #14)
         ("hr_employee", HR_EMPLOYEE),
@@ -3727,6 +3735,7 @@ pub fn all_promoted_classes() -> Vec<Class> {
         group_membership(),
         license_assignment(),
         tenant_credential(),
+        credential_approval(),
         // 0x0DXX — HR arm
         hr_employee(),
         hr_department(),
@@ -5635,6 +5644,16 @@ pub fn tenant_credential() -> Class {
     c
 }
 
+/// `credential_approval` (`0x0B0B`) — one person's MFA-backed approval of a
+/// credential release. Identity of the approval only; no secret is a column.
+#[must_use]
+pub fn credential_approval() -> Class {
+    let mut c = Class::new("CredentialApproval");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("credential_approval".to_string());
+    c
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // 0x18XX — Chess builders (operator ruling 2026-12-05).
 // ─────────────────────────────────────────────────────────────────────
@@ -6819,6 +6838,7 @@ mod tests {
             ("group_membership", 0x0B08),
             ("license_assignment", 0x0B09),
             ("tenant_credential", 0x0B0A),
+            ("credential_approval", 0x0B0B),
         ] {
             assert_eq!(
                 canonical_concept_id(concept),
@@ -6828,8 +6848,9 @@ mod tests {
             assert_eq!(canonical_concept_domain(id), ConceptDomain::Auth);
         }
         // The four preminted profiles, `email`, the four directory
-        // concepts and `tenant_credential` are the Auth block today.
-        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 10);
+        // concepts, `tenant_credential` and `credential_approval` are the
+        // Auth block today.
+        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 11);
     }
 
     #[test]
@@ -6981,7 +7002,7 @@ mod tests {
         assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 13);
         assert_eq!(concepts_in_domain(ConceptDomain::ProjectMgmt).count(), 26);
         assert_eq!(concepts_in_domain(ConceptDomain::Anatomy).count(), 4);
-        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 10);
+        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 11);
         assert_eq!(concepts_in_domain(ConceptDomain::Automation).count(), 9);
         // Every yielded Automation id really is in-domain (0x0CXX).
         let automation: Vec<&str> = concepts_in_domain(ConceptDomain::Automation)
