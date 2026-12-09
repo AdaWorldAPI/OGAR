@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "OGAR's tenant credential broker: releases a tenant-scoped source credential only to a workload that ogar-rbac admitted on tenant_credential AND with a matching MFA-backed approval from a different person (dual control); every outcome is signed into a verifiable audit hash chain; ships an XChaCha20-sealed provider. Offline; Vault, OpenBao and Azure Key Vault adapters are separate crates."
+description = "OGAR's tenant credential broker: releases a tenant-scoped source credential only to a workload that ogar-rbac admitted on tenant_credential AND with a matching MFA-backed approval (from a different person by default, or the requesting admin where the broker allows it); every outcome is signed into a verifiable audit hash chain; ships an XChaCha20-sealed provider. Offline; Vault, OpenBao and Azure Key Vault adapters are separate crates."
 
 [dependencies]
 # Identity proof: only `VerifiedLogin` (produced by `establish`) can start a grant.

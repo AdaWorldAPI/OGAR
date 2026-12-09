@@ -39,6 +39,7 @@ members = [
     "crates/ogar-r2il",
     "crates/ogar-rbac",
     "crates/ogar-secrets",
+    "crates/ogar-secrets-vault",
     "crates/ogar-ro",
     "crates/ogar-elk",
     "crates/ogar-osm",
