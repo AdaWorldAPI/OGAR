@@ -6,7 +6,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use crate::{CredentialMaterial, CredentialProvider, ProviderError, Redacted, SecretPath};
+use crate::{
+    CredentialMaterial, CredentialProvider, ProviderError, Redacted, SecretPath, Zeroizing,
+};
 
 /// A provider that holds secrets in a map. Synthetic data only; never production.
 #[derive(Debug, Default)]
@@ -81,7 +83,7 @@ impl CredentialProvider for InMemoryProvider {
         match found {
             Some((version, secret)) => Ok(CredentialMaterial {
                 version,
-                secret: Redacted::new(secret.clone()),
+                secret: Redacted::new(Zeroizing::new(secret.clone())),
             }),
             None => Err(ProviderError::VersionNotFound),
         }

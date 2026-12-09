@@ -311,6 +311,28 @@ fn time_claims_and_leeway_boundaries() {
     );
 }
 
+#[test]
+fn auth_time_is_read_checked_and_optional() {
+    // Absent: None, and the token is still valid.
+    assert_eq!(es_run(base_claims(ISS_A)).expect("valid").auth_time, None);
+    let mut c = base_claims(ISS_A);
+    c["auth_time"] = json!(NOW - 900);
+    assert_eq!(es_run(c).expect("valid").auth_time, Some(NOW - 900));
+    // A login in the future (beyond leeway 60) is refused; within leeway passes.
+    let mut c = base_claims(ISS_A);
+    c["auth_time"] = json!(NOW + 61);
+    assert_eq!(es_run(c), Err(OidcError::NotYetValid));
+    let mut c = base_claims(ISS_A);
+    c["auth_time"] = json!(NOW + 59);
+    assert_eq!(es_run(c).expect("valid").auth_time, Some(NOW + 59));
+    // Wrong type is refused, never read as absent.
+    for bad in [json!("900"), json!(-1), json!(1.5)] {
+        let mut c = base_claims(ISS_A);
+        c["auth_time"] = bad;
+        assert_eq!(es_run(c), Err(OidcError::MissingClaim));
+    }
+}
+
 // ── 9: audience ─────────────────────────────────────────────────────────────
 
 #[test]

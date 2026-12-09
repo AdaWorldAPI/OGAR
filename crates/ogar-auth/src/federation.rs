@@ -144,6 +144,10 @@ pub struct VerifiedClaims {
     pub strength: AuthStrength,
     /// A display hint only. Never used to find or link a user.
     pub email: Option<String>,
+    /// When the user last actively authenticated, in seconds since the Unix
+    /// epoch (the OIDC `auth_time` claim). `None` when the provider did not
+    /// assert it. Used for step-up freshness, never for identity.
+    pub auth_time: Option<u64>,
 }
 
 /// The seam a token / introspection adapter implements.
@@ -207,9 +211,17 @@ pub struct VerifiedLogin {
     user: AuthenticatedUser,
     identity: ExternalIdentity,
     verifier: &'static str,
+    auth_time: Option<u64>,
 }
 
 impl VerifiedLogin {
+    /// When the user last actively authenticated (Unix seconds), as the
+    /// verified assertion stated it. `None` when the provider did not say.
+    #[must_use]
+    pub fn auth_time(&self) -> Option<u64> {
+        self.auth_time
+    }
+
     /// The authenticated user this login established.
     #[must_use]
     pub fn authenticated_user(&self) -> &AuthenticatedUser {
@@ -275,5 +287,6 @@ pub fn establish<V: AssertionVerifier, S: UserStore + ?Sized>(
         },
         identity: claims.identity,
         verifier: V::ID,
+        auth_time: claims.auth_time,
     })
 }

@@ -883,6 +883,7 @@ mod tests {
                     identity: self.0.clone(),
                     strength: AuthStrength::MultiFactor,
                     email: None,
+                    auth_time: None,
                 })
             }
         }
