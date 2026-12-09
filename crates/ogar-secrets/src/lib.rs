@@ -91,6 +91,7 @@
 
 pub mod approval;
 pub mod audit;
+pub mod http;
 pub mod memory;
 pub mod sealed;
 
