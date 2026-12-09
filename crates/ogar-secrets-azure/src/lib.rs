@@ -13,8 +13,11 @@
 //! Key Vault names allow only letters, digits and `-`. The broker's
 //! [`SecretPath`] (`kv/data/<env>/tenants/<tenant>/<consumer>/<source>/<service>`)
 //! maps to a name without its `kv/data/` prefix: `/` becomes `--`, and inside
-//! a segment `-`, `_` and `.` become `-0`, `-1` and `-2`. The mapping is
-//! one-to-one, so two paths never share a secret.
+//! a segment `-`, `_` and `.` become `-0`, `-1` and `-2`, and an uppercase
+//! letter becomes `-3` and its lowercase form. Key Vault compares names
+//! without regard to case, so the name it holds is all lowercase: `Lab` and
+//! `lab` would otherwise be one secret. The mapping is one-to-one, so two
+//! paths never share a secret.
 //! `kv/data/lab/tenants/1001/sentinel-rs/graph/app` is
 //! `lab--tenants--1001--sentinel-0rs--graph--app`. [`secret_name`] computes it
 //! for provisioning.
@@ -107,7 +110,11 @@ pub fn secret_name(path: &SecretPath) -> Option<String> {
                 '-' => name.push_str("-0"),
                 '_' => name.push_str("-1"),
                 '.' => name.push_str("-2"),
-                c if c.is_ascii_alphanumeric() => name.push(c),
+                c if c.is_ascii_uppercase() => {
+                    name.push_str("-3");
+                    name.push(c.to_ascii_lowercase());
+                }
+                c if c.is_ascii_lowercase() || c.is_ascii_digit() => name.push(c),
                 _ => return None,
             }
         }

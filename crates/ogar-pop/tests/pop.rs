@@ -156,12 +156,27 @@ fn r5_a_bad_signature_never_reaches_the_cache_and_the_cache_forgets() {
     }
     assert!(cache.is_empty());
     for i in 0..10u8 {
-        cache.check_and_insert([i; 16], 1_000).unwrap();
+        cache.check_and_insert([i; 16], 1_000, 1_000).unwrap();
     }
     cache
-        .check_and_insert([99; 16], 1_000 + MAX_SKEW_SECONDS + 1)
+        .check_and_insert([99; 16], 1_000, 1_000 + MAX_SKEW_SECONDS + 1)
         .unwrap();
     assert_eq!(cache.len(), 1);
+}
+
+#[test]
+fn r6_a_proof_from_a_fast_clock_stays_single_use_for_its_whole_life() {
+    // The client's clock is 30 s ahead: issued at 1000, first seen at 970.
+    let (sk, tp) = key();
+    let cache = ReplayCache::new();
+    let wire = req_wire(&sk, &req("GET", "/x", 1_000, 7));
+    let at = |now| request::verify(&wire, "GET", "/x", TOKEN, &tp, now, &cache);
+    at(970).unwrap();
+    // 31 s after first acceptance the proof is still inside the skew window.
+    assert_eq!(at(1_001), Err(PopError::Replayed));
+    assert_eq!(at(1_030), Err(PopError::Replayed));
+    // Past iat + skew the clock check refuses it on its own.
+    assert_eq!(at(1_031), Err(PopError::Stale));
 }
 
 // ---- window proofs --------------------------------------------------------

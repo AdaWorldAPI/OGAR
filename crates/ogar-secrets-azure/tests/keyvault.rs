@@ -253,6 +253,7 @@ fn a8_names_are_escaped_one_to_one() {
         n("a_b", "c"),
         n("a.b", "c"),
         n("a", "b--c"),
+        n("A", "c"),
     ];
     for (i, a) in names.iter().enumerate() {
         for b in &names[i + 1..] {
@@ -260,6 +261,13 @@ fn a8_names_are_escaped_one_to_one() {
         }
     }
     assert_eq!(n("a.b_c", "d").unwrap(), "a-2b-1c--tenants--1--c--s--d");
+    // Key Vault ignores case, so case must survive as characters, not as case.
+    let upper = n("Lab", "c").unwrap();
+    assert_eq!(upper, "-3lab--tenants--1--c--s--c");
+    assert_ne!(
+        upper.to_ascii_lowercase(),
+        n("lab", "c").unwrap().to_ascii_lowercase()
+    );
     // `a--tenants--1--c--s--` is 21 characters, so a 106-character service fits 127 exactly.
     assert_eq!(n("a", &"x".repeat(106)).unwrap().len(), 127);
     assert_eq!(n("a", &"x".repeat(107)), None, "over 127");

@@ -220,19 +220,25 @@ impl ReplayCache {
         Self::default()
     }
 
-    /// Record `jti`, or refuse it as [`PopError::Replayed`]. Entries older than
-    /// the skew window are dropped first: the clock check refuses them anyway.
+    /// Record `jti` for a proof issued at `iat`, or refuse it as
+    /// [`PopError::Replayed`]. An entry is held until `iat + MAX_SKEW_SECONDS`,
+    /// the last second the clock check still accepts that proof. Counting from
+    /// first acceptance instead would drop the entry early when the client's
+    /// clock runs ahead, and the same proof would pass a second time.
     ///
     /// # Errors
     ///
     /// [`PopError::Replayed`] when `jti` was recorded before.
-    pub fn check_and_insert(&self, jti: [u8; 16], now: i64) -> Result<(), PopError> {
+    pub fn check_and_insert(&self, jti: [u8; 16], iat: i64, now: i64) -> Result<(), PopError> {
         let mut seen = self
             .seen
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        seen.retain(|_, &mut t| now - t <= MAX_SKEW_SECONDS);
-        if seen.insert(jti, now).is_some() {
+        seen.retain(|_, &mut until| until >= now);
+        if seen
+            .insert(jti, iat.saturating_add(MAX_SKEW_SECONDS))
+            .is_some()
+        {
             return Err(PopError::Replayed);
         }
         Ok(())
@@ -368,7 +374,7 @@ pub mod request {
         if (now - p.iat).abs() > MAX_SKEW_SECONDS {
             return Err(PopError::Stale);
         }
-        cache.check_and_insert(p.jti, now)
+        cache.check_and_insert(p.jti, p.iat, now)
     }
 }
 

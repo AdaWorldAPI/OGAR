@@ -60,12 +60,23 @@ async function idbGet(key) {
   });
 }
 
-async function idbPut(key, value) {
+/**
+ * Store `value` under `key` only if nothing is there yet. Resolves true when
+ * this call stored it, false when another tab got there first.
+ */
+async function idbAddOnce(key, value) {
   const db = await idb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite").objectStore(STORE).put(value, key);
-    tx.onsuccess = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    const req = db.transaction(STORE, "readwrite").objectStore(STORE).add(value, key);
+    req.onsuccess = () => resolve(true);
+    req.onerror = (event) => {
+      if (req.error && req.error.name === "ConstraintError") {
+        event.preventDefault();
+        resolve(false);
+      } else {
+        reject(req.error);
+      }
+    };
   });
 }
 
@@ -89,8 +100,13 @@ async function deviceKey() {
       const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, /* extractable = */ false, ["sign", "verify"]);
       // The CryptoKey objects themselves are stored (structured clone); a
       // non-extractable key survives that as a handle, never as bytes.
-      await idbPut(KEY_ID, pair);
-      return pair;
+      // Two tabs can both find the store empty and both generate. `add`
+      // refuses the second write, and the loser uses the stored pair, so
+      // every tab of the origin signs with one key.
+      if (await idbAddOnce(KEY_ID, pair)) return pair;
+      const winner = await idbGet(KEY_ID);
+      if (!winner) throw new Error("ogar-pop: device key vanished");
+      return winner;
     })();
   }
   return keyPromise;
@@ -156,11 +172,14 @@ export async function windowProof() {
 /** `fetch` with a bearer token and a request proof in `header`. */
 export async function signedFetch(url, options = {}, token, header) {
   const method = (options.method || "GET").toUpperCase();
-  const path = new URL(url, location.origin).pathname;
+  // Resolve once, against the same base `fetch` uses, and send that URL: a
+  // relative URL or a <base> element would otherwise sign one path and
+  // request another.
+  const target = new URL(url, document.baseURI);
   const headers = new Headers(options.headers || {});
   headers.set("authorization", `Bearer ${token}`);
-  headers.set(header, await requestProof(method, path, token));
-  return fetch(url, { ...options, method, headers });
+  headers.set(header, await requestProof(method, target.pathname, token));
+  return fetch(target, { ...options, method, headers });
 }
 
 let written = 0;
