@@ -96,7 +96,7 @@ pub mod sealed;
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use lance_graph_contract::rbac::{ClassId, Operation};
 use lance_graph_contract::rbac_plug::RbacBinding;
@@ -437,6 +437,8 @@ pub enum UnavailableReason {
     Integrity,
     /// The audit line could not be written, so the credential was withheld.
     AuditUnavailable,
+    /// The approval ledger could not be read or written.
+    LedgerUnavailable,
 }
 
 /// The result of a release. No variant is an empty success.
@@ -550,22 +552,83 @@ pub trait TenantSecretBroker {
     ) -> BrokerOutcome;
 }
 
-/// The reference broker: builds the path from the grant, asks the provider,
-/// audits every outcome.
-pub struct Broker<P: CredentialProvider, A: AuditSink> {
+/// What [`ApprovalLedger::spend`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spend {
+    /// First use: the approval is now spent.
+    Fresh,
+    /// The approval was spent before.
+    AlreadySpent,
+    /// The ledger could not be read or written; the release is refused.
+    Unavailable,
+}
+
+/// Where one-run approvals are marked as used.
+///
+/// Every broker that may see the same approval must share ONE ledger: the
+/// broker instances of a service, and the same service after a restart. A
+/// ledger that each broker keeps for itself lets a copied approval release once
+/// per broker. Production ledgers are durable and shared (a database row keyed
+/// by the approval id, kept until the approval's expiry);
+/// [`MemoryLedger`] is shared only between brokers of one process.
+pub trait ApprovalLedger {
+    /// Mark `id` as used. `expires_at` lets a durable ledger forget the id
+    /// once the approval could no longer release anyway.
+    fn spend(&self, id: [u8; 16], expires_at: u64) -> Spend;
+    /// Undo a [`Spend::Fresh`] whose release handed nothing out.
+    fn unspend(&self, id: [u8; 16]);
+}
+
+/// A ledger in memory. Clones share the same set, so every broker built with
+/// a clone sees every other's spends. Lost on restart: use a durable ledger
+/// where approvals outlive the process.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryLedger(Arc<Mutex<BTreeSet<[u8; 16]>>>);
+
+impl MemoryLedger {
+    /// An empty ledger.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl ApprovalLedger for MemoryLedger {
+    fn spend(&self, id: [u8; 16], _expires_at: u64) -> Spend {
+        let Ok(mut set) = self.0.lock() else {
+            return Spend::Unavailable;
+        };
+        if set.insert(id) {
+            Spend::Fresh
+        } else {
+            Spend::AlreadySpent
+        }
+    }
+
+    fn unspend(&self, id: [u8; 16]) {
+        if let Ok(mut s) = self.0.lock() {
+            s.remove(&id);
+        }
+    }
+}
+
+/// The reference broker: builds the path from the grant, checks the
+/// approval, asks the provider, audits every outcome.
+pub struct Broker<P: CredentialProvider, A: AuditSink, L: ApprovalLedger = MemoryLedger> {
     environment: String,
     provider: P,
     audit: A,
-    spent: Mutex<BTreeSet<[u8; 16]>>,
+    ledger: L,
 }
 
-impl<P: CredentialProvider, A: AuditSink> Broker<P, A> {
-    /// A broker for one environment.
+impl<P: CredentialProvider, A: AuditSink, L: ApprovalLedger> Broker<P, A, L> {
+    /// A broker for one environment. `ledger` must be shared with every other
+    /// broker that may see the same approvals (see [`ApprovalLedger`]).
     ///
     /// # Errors
     ///
     /// [`RefusalReason::InvalidEnvironment`] when the name fails the label rule.
-    pub fn new(environment: &str, provider: P, audit: A) -> Result<Self, RefusalReason> {
+    pub fn new(environment: &str, provider: P, audit: A, ledger: L) -> Result<Self, RefusalReason> {
         if !is_safe_label(environment) {
             return Err(RefusalReason::InvalidEnvironment);
         }
@@ -573,7 +636,7 @@ impl<P: CredentialProvider, A: AuditSink> Broker<P, A> {
             environment: environment.to_string(),
             provider,
             audit,
-            spent: Mutex::new(BTreeSet::new()),
+            ledger,
         })
     }
 
@@ -614,17 +677,7 @@ fn approval_mismatch(
     }
 }
 
-impl<P: CredentialProvider, A: AuditSink> Broker<P, A> {
-    fn spend(&self, id: [u8; 16]) -> bool {
-        self.spent.lock().map(|mut s| s.insert(id)).unwrap_or(false)
-    }
-
-    fn unspend(&self, id: [u8; 16]) {
-        if let Ok(mut s) = self.spent.lock() {
-            s.remove(&id);
-        }
-    }
-
+impl<P: CredentialProvider, A: AuditSink, L: ApprovalLedger> Broker<P, A, L> {
     /// Record `rec`; `Released` only survives a successful record.
     fn finish(&self, rec: AccessRecord, outcome: BrokerOutcome) -> BrokerOutcome {
         let released = matches!(outcome, BrokerOutcome::Released(_));
@@ -638,7 +691,9 @@ impl<P: CredentialProvider, A: AuditSink> Broker<P, A> {
     }
 }
 
-impl<P: CredentialProvider, A: AuditSink> TenantSecretBroker for Broker<P, A> {
+impl<P: CredentialProvider, A: AuditSink, L: ApprovalLedger> TenantSecretBroker
+    for Broker<P, A, L>
+{
     fn release(
         &self,
         grant: &CredentialGrant,
@@ -675,9 +730,19 @@ impl<P: CredentialProvider, A: AuditSink> TenantSecretBroker for Broker<P, A> {
         };
         rec.path = Some(path.as_str().to_string());
         let once = approval.uses() == ApprovalUse::Once;
-        if once && !self.spend(approval.id()) {
-            rec.outcome = OutcomeClass::Refused(RefusalReason::ApprovalSpent);
-            return self.finish(rec, BrokerOutcome::Refused(RefusalReason::ApprovalSpent));
+        if once {
+            match self.ledger.spend(approval.id(), approval.expires_at()) {
+                Spend::Fresh => {}
+                Spend::AlreadySpent => {
+                    rec.outcome = OutcomeClass::Refused(RefusalReason::ApprovalSpent);
+                    return self.finish(rec, BrokerOutcome::Refused(RefusalReason::ApprovalSpent));
+                }
+                Spend::Unavailable => {
+                    let why = UnavailableReason::LedgerUnavailable;
+                    rec.outcome = OutcomeClass::Unavailable(why);
+                    return self.finish(rec, BrokerOutcome::Unavailable(why));
+                }
+            }
         }
         let outcome = match self.provider.fetch(&path, request.version) {
             Ok(material) => {
@@ -702,7 +767,7 @@ impl<P: CredentialProvider, A: AuditSink> TenantSecretBroker for Broker<P, A> {
         if once && !matches!(out, BrokerOutcome::Released(_)) {
             // Nothing was handed out: the person's approval stays usable
             // until it expires.
-            self.unspend(approval.id());
+            self.ledger.unspend(approval.id());
         }
         out
     }

@@ -13,8 +13,8 @@ use ogar_rbac::{GrantSource, OgarRbac};
 use ogar_secrets::{
     AccessRecord, ApprovalPolicy, ApprovalRefusal, ApprovalScope, ApprovalUse, AuditError,
     AuditSink, Broker, BrokerOutcome, CredentialGrant, CredentialKind, CredentialRequest,
-    GrantRefusal, InMemoryProvider, OutcomeClass, Redacted, RefusalReason, ReleaseApproval,
-    RunDigest, TenantSecretBroker, UnavailableReason,
+    GrantRefusal, InMemoryProvider, MemoryLedger, OutcomeClass, Redacted, RefusalReason,
+    ReleaseApproval, RunDigest, Spend, TenantSecretBroker, UnavailableReason,
 };
 use ogar_vocab::class_ids::{CREDENTIAL_APPROVAL, CRM_COMPANY, TENANT_CREDENTIAL};
 
@@ -207,7 +207,7 @@ fn seeded() -> InMemoryProvider {
 }
 
 fn broker(p: InMemoryProvider) -> Broker<InMemoryProvider, Sink> {
-    Broker::new("lab", p, Sink::default()).expect("environment")
+    Broker::new("lab", p, Sink::default(), MemoryLedger::new()).expect("environment")
 }
 
 fn req(kind: CredentialKind, version: Option<u32>) -> CredentialRequest {
@@ -337,9 +337,23 @@ fn v4_secret_never_in_debug_display_audit() {
 /// Disable control: drop the label rule on the environment name.
 #[test]
 fn v4_dot_segments_are_refused() {
-    let bad = Broker::new("..", InMemoryProvider::new(), Sink::default()).err();
+    let bad = Broker::new(
+        "..",
+        InMemoryProvider::new(),
+        Sink::default(),
+        MemoryLedger::new(),
+    )
+    .err();
     assert_eq!(bad, Some(RefusalReason::InvalidEnvironment));
-    assert!(Broker::new("lab", InMemoryProvider::new(), Sink::default()).is_ok());
+    assert!(
+        Broker::new(
+            "lab",
+            InMemoryProvider::new(),
+            Sink::default(),
+            MemoryLedger::new()
+        )
+        .is_ok()
+    );
 }
 
 /// Disable control: remove ACT on tenant_credential from the analyst check (give analyst the grant).
@@ -712,7 +726,8 @@ impl AuditSink for Flaky {
 /// on that path (the approval would be burnt by a release nobody received).
 #[test]
 fn r5_no_audit_no_secret() {
-    let b = Broker::new("lab", seeded(), Flaky::default()).expect("environment");
+    let b =
+        Broker::new("lab", seeded(), Flaky::default(), MemoryLedger::new()).expect("environment");
     let g = grant("wl-a", &SENTINEL);
     let once = approve(
         "ok-a",
@@ -737,4 +752,74 @@ fn r5_no_audit_no_secret() {
         refused(b.release(&g, &once, graph(None), NOW)),
         RefusalReason::ApprovalSpent
     );
+}
+
+/// Disable control: give each broker its own ledger instead of the shared one
+/// (a copied one-run approval would release once per broker).
+#[test]
+fn r6_one_run_approval_is_spent_across_brokers_sharing_a_ledger() {
+    let ledger = MemoryLedger::new();
+    let first = Broker::new("lab", seeded(), Sink::default(), ledger.clone()).expect("environment");
+    let second =
+        Broker::new("lab", seeded(), Sink::default(), ledger.clone()).expect("environment");
+    let g = grant("wl-a", &SENTINEL);
+    let once = approve(
+        "ok-a",
+        &SENTINEL,
+        CredentialKind::GraphApp,
+        ApprovalUse::Once,
+    );
+    let copy = once.clone();
+    assert!(matches!(
+        first.release(&g, &once, graph(None), NOW),
+        BrokerOutcome::Released(_)
+    ));
+    assert_eq!(
+        refused(second.release(&g, &copy, graph(None), NOW)),
+        RefusalReason::ApprovalSpent
+    );
+    // A broker rebuilt on the same ledger (a restart with a durable ledger)
+    // refuses it too.
+    let rebuilt = Broker::new("lab", seeded(), Sink::default(), ledger).expect("environment");
+    assert_eq!(
+        refused(rebuilt.release(&g, &copy, graph(None), NOW)),
+        RefusalReason::ApprovalSpent
+    );
+}
+
+struct DeadLedger;
+impl ogar_secrets::ApprovalLedger for DeadLedger {
+    fn spend(&self, _id: [u8; 16], _expires_at: u64) -> Spend {
+        Spend::Unavailable
+    }
+    fn unspend(&self, _id: [u8; 16]) {}
+}
+
+/// Disable control: treat `Spend::Unavailable` as `Fresh`.
+#[test]
+fn r7_an_unreachable_ledger_fails_closed_for_one_run_approvals() {
+    let b = Broker::new("lab", seeded(), Sink::default(), DeadLedger).expect("environment");
+    let g = grant("wl-a", &SENTINEL);
+    let once = approve(
+        "ok-a",
+        &SENTINEL,
+        CredentialKind::GraphApp,
+        ApprovalUse::Once,
+    );
+    assert!(matches!(
+        b.release(&g, &once, graph(None), NOW),
+        BrokerOutcome::Unavailable(UnavailableReason::LedgerUnavailable)
+    ));
+    assert!(b.provider().calls().is_empty());
+    // A schedule approval does not consult the ledger.
+    let sched = approve(
+        "ok-a",
+        &SENTINEL,
+        CredentialKind::GraphApp,
+        ApprovalUse::Schedule,
+    );
+    assert!(matches!(
+        b.release(&g, &sched, graph(None), NOW),
+        BrokerOutcome::Released(_)
+    ));
 }

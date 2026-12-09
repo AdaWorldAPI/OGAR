@@ -265,6 +265,7 @@ const fn outcome_code(o: OutcomeClass) -> (u8, u8) {
                 UnavailableReason::PermissionDenied => 5,
                 UnavailableReason::Integrity => 6,
                 UnavailableReason::AuditUnavailable => 7,
+                UnavailableReason::LedgerUnavailable => 8,
             },
         ),
     }
