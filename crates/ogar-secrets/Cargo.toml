@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "OGAR's tenant credential broker contract: releases a tenant-scoped source credential only to a workload that ogar-rbac admitted on the tenant_credential concept. Provider-neutral and offline; a Vault adapter is a separate crate."
+description = "OGAR's tenant credential broker: releases a tenant-scoped source credential only to a workload that ogar-rbac admitted on tenant_credential AND with a matching MFA-backed approval from a different person (dual control); every outcome is signed into a verifiable audit hash chain; ships an XChaCha20-sealed provider. Offline; Vault, OpenBao and Azure Key Vault adapters are separate crates."
 
 [dependencies]
 # Identity proof: only `VerifiedLogin` (produced by `establish`) can start a grant.
@@ -22,3 +22,13 @@ lance-graph-contract = { git = "https://github.com/AdaWorldAPI/lance-graph", bra
 
 # The decision type (`MembershipDecision`, `AccessDecision`) the kernel returns.
 lance-graph-rbac = { git = "https://github.com/AdaWorldAPI/lance-graph", branch = "main" }
+
+# SHA-384 for run digests and the audit chain, Ed25519 for signing it,
+# XChaCha20-Poly1305 for the sealed provider. Reused, never re-implemented.
+ogar-encryption = { path = "../ogar-encryption" }
+
+# Approval ids and sealing nonces come from the OS CSPRNG.
+getrandom = "0.2"
+
+# The sealed provider's key-encryption key and opened plaintext.
+zeroize = "1"
