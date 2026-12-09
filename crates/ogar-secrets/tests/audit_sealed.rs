@@ -28,6 +28,7 @@ fn record(i: u64) -> AccessRecord {
         approval_id: [i as u8; 16],
         approver: "ok-a".to_string(),
         approver_auth_time: 1_800_000_000 - 60,
+        self_approved: false,
         run: RunDigest::of(b"Get-SyntheticLicenses.ps1 v1"),
     }
 }
@@ -129,6 +130,9 @@ fn c7_canonical_bytes_differ_by_every_field_that_matters() {
     variants.push(r);
     let mut r = record(0);
     r.version = None;
+    variants.push(r);
+    let mut r = record(0);
+    r.self_approved = true;
     variants.push(r);
     for v in variants {
         assert_ne!(canonical(&v), base, "{v:?}");

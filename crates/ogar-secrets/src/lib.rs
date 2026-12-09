@@ -526,6 +526,25 @@ pub struct AccessRecord {
     pub approver_auth_time: u64,
     /// The definition the release was for.
     pub run: RunDigest,
+    /// The approver is the person the grant was issued to: a one-person
+    /// release, allowed only under [`Separation::AdminMayApproveOwn`].
+    pub self_approved: bool,
+}
+
+/// Whether the person who asks for a credential may also approve it.
+///
+/// Who may approve at all is the RBAC binding's decision (ACT on
+/// `credential_approval`, held by the service's `-admin` role); this setting
+/// only decides whether an approver may approve their own run. MFA, sign-in
+/// freshness and the approval's scope apply the same in both modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Separation {
+    /// Two people: the approver must not be the person the grant was issued to.
+    #[default]
+    TwoPerson,
+    /// An approver may approve their own run. For a tenant with one admin.
+    /// Every such release carries `self_approved` in the audit record.
+    AdminMayApproveOwn,
 }
 
 /// The audit sink could not record a line.
@@ -623,10 +642,11 @@ pub struct Broker<P: CredentialProvider, A: AuditSink, L: ApprovalLedger = Memor
     provider: P,
     audit: A,
     ledger: L,
+    separation: Separation,
 }
 
 impl<P: CredentialProvider, A: AuditSink, L: ApprovalLedger> Broker<P, A, L> {
-    /// A broker for one environment. `ledger` must be shared with every other
+    /// A broker for one environment, in [`Separation::TwoPerson`] mode. `ledger` must be shared with every other
     /// broker that may see the same approvals (see [`ApprovalLedger`]).
     ///
     /// # Errors
@@ -641,7 +661,21 @@ impl<P: CredentialProvider, A: AuditSink, L: ApprovalLedger> Broker<P, A, L> {
             provider,
             audit,
             ledger,
+            separation: Separation::TwoPerson,
         })
+    }
+
+    /// The same broker with `separation` in force.
+    #[must_use]
+    pub fn with_separation(mut self, separation: Separation) -> Self {
+        self.separation = separation;
+        self
+    }
+
+    /// The separation mode in force.
+    #[must_use]
+    pub fn separation(&self) -> Separation {
+        self.separation
     }
 
     /// The provider (for test inspection).
@@ -663,6 +697,7 @@ fn approval_mismatch(
     approval: &ReleaseApproval,
     request: &CredentialRequest,
     now: u64,
+    separation: Separation,
 ) -> Option<RefusalReason> {
     if now >= approval.expires_at() {
         Some(RefusalReason::ApprovalExpired)
@@ -674,7 +709,7 @@ fn approval_mismatch(
         Some(RefusalReason::ApprovalKindMismatch)
     } else if approval.run() != request.run {
         Some(RefusalReason::ApprovalRunMismatch)
-    } else if approval.approver() == grant.subject {
+    } else if approval.approver() == grant.subject && separation == Separation::TwoPerson {
         Some(RefusalReason::SelfApproval)
     } else {
         None
@@ -718,8 +753,9 @@ impl<P: CredentialProvider, A: AuditSink, L: ApprovalLedger> TenantSecretBroker
             approver: approval.approver().to_string(),
             approver_auth_time: approval.auth_time(),
             run: request.run,
+            self_approved: approval.approver() == grant.subject,
         };
-        if let Some(why) = approval_mismatch(grant, approval, &request, now) {
+        if let Some(why) = approval_mismatch(grant, approval, &request, now, self.separation) {
             rec.outcome = OutcomeClass::Refused(why);
             return self.finish(rec, BrokerOutcome::Refused(why));
         }

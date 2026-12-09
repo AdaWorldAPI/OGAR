@@ -14,7 +14,7 @@ use ogar_secrets::{
     AccessRecord, ApprovalPolicy, ApprovalRefusal, ApprovalScope, ApprovalUse, AuditError,
     AuditSink, Broker, BrokerOutcome, CredentialGrant, CredentialKind, CredentialRequest,
     GrantRefusal, InMemoryProvider, MemoryLedger, OutcomeClass, Redacted, RefusalReason,
-    ReleaseApproval, RunDigest, Spend, TenantSecretBroker, UnavailableReason,
+    ReleaseApproval, RunDigest, Separation, Spend, TenantSecretBroker, UnavailableReason,
 };
 use ogar_vocab::class_ids::{CREDENTIAL_APPROVAL, CRM_COMPANY, TENANT_CREDENTIAL};
 
@@ -653,6 +653,68 @@ fn r2_the_workload_cannot_approve_itself() {
         b.release(&g, &other, graph(None), NOW),
         BrokerOutcome::Released(_)
     ));
+}
+
+/// One-admin mode: an approver may approve their own run, still with MFA,
+/// still scoped, and the audit line says it was a one-person release.
+/// Disable control: ignore the setting (the default refuses, so solo stays red).
+#[test]
+fn r8_admin_may_approve_own_run_when_enabled() {
+    assert_eq!(broker(seeded()).separation(), Separation::TwoPerson);
+    let b = broker(seeded()).with_separation(Separation::AdminMayApproveOwn);
+    let g = grant("both-a", &SENTINEL);
+    let own = approve(
+        "both-a",
+        &SENTINEL,
+        CredentialKind::GraphApp,
+        ApprovalUse::Once,
+    );
+    assert_eq!(
+        released(b.release(&g, &own, graph(None), NOW)),
+        "synthetic-secret-A-v2"
+    );
+    // Still one run: the same approval does not release again.
+    assert_eq!(
+        refused(b.release(&g, &own, graph(None), NOW)),
+        RefusalReason::ApprovalSpent
+    );
+    // Still scoped: an own approval for another kind does not release.
+    let cert = approve(
+        "both-a",
+        &SENTINEL,
+        CredentialKind::Certificate,
+        ApprovalUse::Once,
+    );
+    assert_eq!(
+        refused(b.release(&g, &cert, graph(None), NOW)),
+        RefusalReason::ApprovalKindMismatch
+    );
+    // Another person's approval is not marked as self-approved.
+    let other = approve(
+        "ok-a",
+        &SENTINEL,
+        CredentialKind::GraphApp,
+        ApprovalUse::Once,
+    );
+    assert!(matches!(
+        b.release(&g, &other, graph(None), NOW),
+        BrokerOutcome::Released(_)
+    ));
+    let lines = b.audit().0.borrow();
+    let flags: Vec<(OutcomeClass, bool)> =
+        lines.iter().map(|r| (r.outcome, r.self_approved)).collect();
+    assert_eq!(
+        flags,
+        vec![
+            (OutcomeClass::Released, true),
+            (OutcomeClass::Refused(RefusalReason::ApprovalSpent), true),
+            (
+                OutcomeClass::Refused(RefusalReason::ApprovalKindMismatch),
+                true
+            ),
+            (OutcomeClass::Released, false),
+        ]
+    );
 }
 
 /// Disable control: skip `spend` (a run approval would release twice).
