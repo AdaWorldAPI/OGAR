@@ -146,12 +146,23 @@ impl AzureVaultConfig {
             .strip_prefix("https://")
             .ok_or(ConfigError::InvalidAddress)?
             .trim_end_matches('/');
+        // `:443` is HTTPS's own port; one spelling keeps comparisons exact.
+        let host = host.strip_suffix(":443").unwrap_or(host);
         if host.is_empty() || host.contains(['/', '?', '#', '@', ' ']) {
             return Err(ConfigError::InvalidAddress);
         }
         Ok(Self {
             address: format!("https://{host}"),
         })
+    }
+
+    /// The path of `url` when it points at this vault, else `None`. Key Vault
+    /// writes `:443` into `nextLink` but not into item ids, so both spellings
+    /// of the origin are accepted; any other host or port is not.
+    fn path_in_vault<'a>(&self, url: &'a str) -> Option<&'a str> {
+        let rest = url.strip_prefix(self.address.as_str())?;
+        let rest = rest.strip_prefix(":443").unwrap_or(rest);
+        rest.starts_with('/').then_some(rest)
     }
 
     fn get(&self, url: String, token: &Zeroizing<String>) -> HttpRequest {
@@ -270,7 +281,7 @@ impl<T: HttpTransport, K: AzureToken> AzureKeyVaultProvider<T, K> {
         wanted: u32,
         token: &Zeroizing<String>,
     ) -> Result<String, ProviderError> {
-        let prefix = format!("{}/secrets/{name}/", self.config.address);
+        let prefix = format!("/secrets/{name}/");
         let mut url = self.config.versions_url(name);
         let mut found: Option<String> = None;
         for _ in 0..MAX_PAGES {
@@ -284,7 +295,11 @@ impl<T: HttpTransport, K: AzureToken> AzureKeyVaultProvider<T, K> {
                 if !item.attributes.as_ref().is_none_or(|a| a.enabled) {
                     continue;
                 }
-                let Some(id) = item.id.strip_prefix(&prefix) else {
+                let Some(id) = self
+                    .config
+                    .path_in_vault(&item.id)
+                    .and_then(|p| p.strip_prefix(&prefix))
+                else {
                     return Err(ProviderError::Integrity);
                 };
                 if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -299,7 +314,14 @@ impl<T: HttpTransport, K: AzureToken> AzureKeyVaultProvider<T, K> {
             }
             match page.next_link {
                 // The token goes only to this vault's own listing.
-                Some(next) if next.starts_with(&prefix) => url = next,
+                Some(next)
+                    if self
+                        .config
+                        .path_in_vault(&next)
+                        .is_some_and(|p| p.starts_with(&prefix)) =>
+                {
+                    url = next;
+                }
                 Some(_) => return Err(ProviderError::Integrity),
                 None => return found.ok_or(ProviderError::VersionNotFound),
             }

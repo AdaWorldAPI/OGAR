@@ -371,7 +371,9 @@ pub mod request {
         if p.method != method || p.path != path {
             return Err(PopError::BindingMismatch);
         }
-        if (now - p.iat).abs() > MAX_SKEW_SECONDS {
+        // Saturating: `iat` is attacker-chosen, and a wrapped difference would
+        // panic in a debug build or pass the check in a release build.
+        if now.saturating_sub(p.iat).unsigned_abs() > MAX_SKEW_SECONDS.unsigned_abs() {
             return Err(PopError::Stale);
         }
         cache.check_and_insert(p.jti, p.iat, now)
@@ -452,7 +454,8 @@ pub mod window {
         if !w.signature_holds() {
             return Err(PopError::BadSignature);
         }
-        if now - p.iat > max_age || p.iat - now > MAX_FUTURE_SKEW {
+        // Saturating, as in `request::verify`: `iat` comes from the proof.
+        if now.saturating_sub(p.iat) > max_age || p.iat.saturating_sub(now) > MAX_FUTURE_SKEW {
             return Err(PopError::Stale);
         }
         Ok(thumbprint(&w.public_key))

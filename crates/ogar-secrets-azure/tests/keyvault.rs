@@ -125,6 +125,41 @@ fn a2_numbered_version_is_found_by_tag_across_pages_and_rechecked() {
 }
 
 #[test]
+fn a2b_an_explicit_443_in_next_links_ids_or_the_address_is_the_same_vault() {
+    // Key Vault writes `:443` into nextLink and leaves it out of item ids.
+    let ported = VAULT.replace(".net", ".net:443");
+    let next = format!("{ported}/secrets/{NAME}/versions?api-version={API_VERSION}&$skiptoken=p2");
+    let ported_item = item("ccc3", "3", true).replace(VAULT, &ported);
+    for address in [VAULT.to_string(), format!("{ported}/")] {
+        let t = Recorded::default()
+            .on(&list(), 200, &page(&[item("aaa1", "1", true)], Some(&next)))
+            .on(&next, 200, &page(std::slice::from_ref(&ported_item), None))
+            .on(&by_id("ccc3"), 200, &bundle(r#""third""#, "3"));
+        let p = AzureKeyVaultProvider::new(
+            AzureVaultConfig::new(&address).unwrap(),
+            t,
+            StaticToken::new("tok-123".into()),
+        );
+        let m = p.fetch(&path(), Some(3)).unwrap();
+        assert_eq!(m.version, 3, "address {address}");
+    }
+    // Another port is another origin: the token does not follow it.
+    let other =
+        format!("{VAULT}:8443/secrets/{NAME}/versions?api-version={API_VERSION}&$skiptoken=p2");
+    let t = Recorded::default().on(
+        &list(),
+        200,
+        &page(&[item("aaa1", "1", true)], Some(&other)),
+    );
+    let p = provider(t);
+    assert_eq!(
+        p.fetch(&path(), Some(3)).unwrap_err(),
+        ProviderError::Integrity
+    );
+    assert_eq!(p.transport().urls(), vec![list()]);
+}
+
+#[test]
 fn a3_disabled_versions_are_skipped_and_no_match_is_version_not_found() {
     let t = Recorded::default()
         .on(

@@ -179,6 +179,23 @@ fn r6_a_proof_from_a_fast_clock_stays_single_use_for_its_whole_life() {
     assert_eq!(at(1_031), Err(PopError::Stale));
 }
 
+#[test]
+fn r7_extreme_timestamps_are_stale_not_a_panic_or_a_pass() {
+    let (kp, tp) = key();
+    let cache = ReplayCache::new();
+    for iat in [i64::MIN, i64::MAX, 1_000_i64.wrapping_sub(i64::MIN)] {
+        let wire = req_wire(&kp, &req("GET", "/x", iat, 9));
+        let r = request::verify(&wire, "GET", "/x", TOKEN, &tp, 1_000, &cache);
+        assert_eq!(r, Err(PopError::Stale), "iat {iat}");
+        assert_eq!(
+            window::verify(&win_wire(&kp, iat), 1_000, window::DEFAULT_MAX_AGE),
+            Err(PopError::Stale),
+            "iat {iat}"
+        );
+    }
+    assert!(cache.is_empty());
+}
+
 // ---- window proofs --------------------------------------------------------
 
 #[test]

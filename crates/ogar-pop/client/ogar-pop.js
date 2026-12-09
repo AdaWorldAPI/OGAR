@@ -66,17 +66,22 @@ async function idbGet(key) {
  */
 async function idbAddOnce(key, value) {
   const db = await idb();
+  // Settle on the transaction, not the request: a request can succeed and
+  // its transaction still abort while committing, leaving nothing stored.
   return new Promise((resolve, reject) => {
-    const req = db.transaction(STORE, "readwrite").objectStore(STORE).add(value, key);
-    req.onsuccess = () => resolve(true);
+    const tx = db.transaction(STORE, "readwrite");
+    let stored = true;
+    const req = tx.objectStore(STORE).add(value, key);
     req.onerror = (event) => {
       if (req.error && req.error.name === "ConstraintError") {
+        // Another tab stored a key first; keep the transaction alive.
         event.preventDefault();
-        resolve(false);
-      } else {
-        reject(req.error);
+        stored = false;
       }
     };
+    tx.oncomplete = () => resolve(stored);
+    tx.onabort = () => reject(tx.error || req.error);
+    tx.onerror = () => reject(tx.error || req.error);
   });
 }
 
@@ -211,12 +216,15 @@ export function keepFresh(name, everySeconds = 30, staleAfterSeconds = 20) {
   addEventListener("focus", write);
   addEventListener("pageshow", write);
   // A form post is a navigation the page cannot add a header to; hold it
-  // until the cookie is fresh, then send it as the browser would have.
+  // until the cookie is fresh, then send it as the browser would have. A form
+  // htmx handles is left to the htmx:confirm hook below: replaying it here
+  // as well could send the same POST twice.
   document.addEventListener(
     "submit",
     (e) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement) || form.dataset.ogarPopFresh || !stale()) return;
+      if (htmxHandles(form, e.submitter)) return;
       e.preventDefault();
       writeWindowCookie(name)
         .catch(() => {})
@@ -228,14 +236,37 @@ export function keepFresh(name, everySeconds = 30, staleAfterSeconds = 20) {
     },
     true,
   );
-  // htmx 2: hold the request on htmx:confirm and issue it once the cookie is fresh.
+  // htmx 2: hold the request on htmx:confirm and issue it once the cookie is
+  // fresh. `issueRequest(false)` runs htmx's own confirmation again, so an
+  // hx-confirm dialog is still shown; `reissuing` stops this hook from holding
+  // the same request a second time when the cookie write failed.
+  let reissuing = false;
   document.addEventListener("htmx:confirm", (e) => {
-    if (!stale()) return;
+    if (reissuing || !stale()) return;
     e.preventDefault();
     writeWindowCookie(name)
       .catch(() => {})
-      .then(() => e.detail.issueRequest(true));
+      .then(() => {
+        reissuing = true;
+        try {
+          e.detail.issueRequest(false);
+        } finally {
+          reissuing = false;
+        }
+      });
   });
+}
+
+const HX_VERBS = ["get", "post", "put", "patch", "delete"]
+  .flatMap((v) => [`[hx-${v}]`, `[data-hx-${v}]`])
+  .join(",");
+
+/** Whether htmx, not the browser, sends this form's submission. */
+function htmxHandles(form, submitter) {
+  if (typeof htmx === "undefined") return false;
+  if (form.matches(HX_VERBS) || (submitter && submitter.matches(HX_VERBS))) return true;
+  const boost = form.closest("[hx-boost],[data-hx-boost]");
+  return !!boost && (boost.getAttribute("hx-boost") ?? boost.getAttribute("data-hx-boost")) === "true";
 }
 
 /**
