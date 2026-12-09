@@ -140,6 +140,12 @@ fn k4_deleted_and_destroyed_versions_are_gone() {
         fetch(Canned::new(200, deleted), None),
         Err(ProviderError::NotFound)
     );
+    // The deletion marker alone refuses, even if a stale proxy still returns data.
+    let marked = r#"{"data":{"data":{"client_secret":"old"},"metadata":{"deletion_time":"2026-12-02T00:00:00Z","destroyed":false,"version":2}}}"#;
+    assert_eq!(
+        fetch(Canned::new(200, marked), Some(2)),
+        Err(ProviderError::VersionNotFound)
+    );
 }
 
 #[test]
