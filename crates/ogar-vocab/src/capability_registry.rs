@@ -480,6 +480,33 @@ pub fn resolve_hotplug(
     classids: &[u16],
     covered: &[&str],
 ) -> Result<HotplugActivation, HotplugDrift> {
+    resolve_hotplug_with(consumer, classids, covered, &[])
+}
+
+/// [`resolve_hotplug`] with capability tables the consumer brings itself.
+///
+/// `own` tables are joined exactly like the tables in [`domain_tables`], but
+/// only for this one resolution: they are never registered in OGAR, so they
+/// change nothing for any other consumer. A consumer that owns behaviour on a
+/// shared concept (Odoo's `action_post` on `commercial_document`) passes its
+/// table here instead of adding it to [`domain_tables`]; every other consumer
+/// that plugs the same concept still resolves against OGAR's tables alone.
+///
+/// The checks are the same as [`resolve_hotplug`]. An `own` table that
+/// contributes must name `consumer` in its `expected_executors`, so a table
+/// cannot be lent to a different executor. A central table that contributes
+/// to a plugged id still requires `consumer` as its executor, so bringing a
+/// table never takes over capabilities OGAR assigns to someone else.
+///
+/// # Errors
+///
+/// The [`HotplugDrift`] arms, as for [`resolve_hotplug`].
+pub fn resolve_hotplug_with(
+    consumer: &str,
+    classids: &[u16],
+    covered: &[&str],
+    own: &[&DomainTable],
+) -> Result<HotplugActivation, HotplugDrift> {
     let mut concepts = Vec::new();
     for &id in classids {
         match resolve_concept_row(id) {
@@ -490,7 +517,8 @@ pub fn resolve_hotplug(
     let mut capabilities: Vec<String> = Vec::new();
     let mut contributed: std::collections::BTreeMap<u16, usize> =
         classids.iter().map(|&id| (id, 0)).collect();
-    for table in domain_tables() {
+    let central = domain_tables();
+    for table in central.iter().chain(own.iter().copied()) {
         let mut table_contributes = false;
         for (cap, subject) in (table.entries)() {
             if let Some(n) = contributed.get_mut(&subject) {
@@ -742,6 +770,86 @@ mod hotplug_tests {
         assert_eq!(
             resolve_hotplug("erp-ledger", &[crate::class_ids::COMMERCIAL_DOCUMENT], &[]),
             Err(HotplugDrift::NoCapabilitiesFor(0x0202))
+        );
+    }
+
+    /// A capability table a consumer brings itself, for the tests below: one
+    /// `action_post` on `commercial_document`, executed by `odoo-example`.
+    fn consumer_owned_table() -> DomainTable {
+        fn actions() -> Vec<crate::ActionDef> {
+            vec![crate::ActionDef {
+                identity: "ogit-erp/commercial_document::action_def::action_post".to_owned(),
+                predicate: "action_post".to_owned(),
+                object_class: "ogit-erp/commercial_document".to_owned(),
+                default_subject: crate::ActionSubject::User,
+                kausal: Some(crate::KausalSpec::External),
+                ..crate::ActionDef::default()
+            }]
+        }
+        fn entries() -> Vec<(String, u16)> {
+            entries_from_actions(&actions())
+        }
+        DomainTable {
+            domain: "odoo-example",
+            expected_executors: &["odoo-example"],
+            entries,
+            actions,
+        }
+    }
+
+    /// FAILS IF: a consumer-owned table does not contribute for its consumer,
+    /// leaks into another consumer's resolution, can be used by an executor it
+    /// does not name, or skips the coverage checks.
+    #[test]
+    fn a_consumer_owned_table_resolves_only_for_its_consumer() {
+        let own = consumer_owned_table();
+        let doc = crate::class_ids::COMMERCIAL_DOCUMENT;
+
+        let (concepts, caps) =
+            resolve_hotplug_with("odoo-example", &[doc], &["action_post"], &[&own])
+                .expect("the owning consumer activates");
+        assert_eq!(concepts, vec![("commercial_document", 0x0202)]);
+        assert_eq!(caps, vec!["action_post".to_string()]);
+
+        // The table is never registered in OGAR: without it, the same consumer
+        // and every other consumer still see 0x0202 as reading-only.
+        for consumer in ["odoo-example", "erp-ledger", "lance-graph-sap"] {
+            assert_eq!(
+                resolve_hotplug(consumer, &[doc], &[]),
+                Err(HotplugDrift::NoCapabilitiesFor(0x0202)),
+                "{consumer}"
+            );
+        }
+        assert!(
+            domain_tables().iter().all(|t| t.domain != "odoo-example"),
+            "bringing a table registers nothing centrally"
+        );
+
+        // A table cannot be lent to an executor it does not name.
+        assert_eq!(
+            resolve_hotplug_with("erp-ledger", &[doc], &["action_post"], &[&own]),
+            Err(HotplugDrift::UnexpectedConsumer("erp-ledger".into()))
+        );
+        // Coverage is checked both ways, as for OGAR's own tables.
+        assert_eq!(
+            resolve_hotplug_with("odoo-example", &[doc], &[], &[&own]),
+            Err(HotplugDrift::Uncovered("action_post".into()))
+        );
+        assert_eq!(
+            resolve_hotplug_with("odoo-example", &[doc], &["action_post", "unlink"], &[&own]),
+            Err(HotplugDrift::Undeclared("unlink".into()))
+        );
+    }
+
+    /// FAILS IF: bringing a table lets a consumer take over capabilities that
+    /// one of OGAR's own tables assigns to another executor.
+    #[test]
+    fn a_consumer_owned_table_cannot_take_over_a_central_seat() {
+        let own = consumer_owned_table();
+        let seat = crate::class_ids::ERP_POLYFILL;
+        assert_eq!(
+            resolve_hotplug_with("odoo-example", &[seat], &[], &[&own]),
+            Err(HotplugDrift::UnexpectedConsumer("odoo-example".into()))
         );
     }
 
