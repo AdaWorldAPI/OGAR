@@ -164,12 +164,13 @@ fn every_one_of_the_fifty_defs_is_registered_or_refused_by_name() {
             ("document", 3, 3, 0),
             ("erp", 7, 7, 0),
             ("iam_policy", 3, 3, 0),
+            ("odoo", 1, 1, 0),
         ]
     );
     let registered: usize = outcomes.iter().map(|o| o.registered().count()).sum();
     let refused: usize = outcomes.iter().map(|o| o.refused().count()).sum();
-    assert_eq!((registered, refused), (53, 0));
-    assert_eq!(registered + refused, 53);
+    assert_eq!((registered, refused), (54, 0));
+    assert_eq!(registered + refused, 54);
 }
 
 /// `reads` and `writes` of every def name stored fields of the def's class
@@ -377,7 +378,7 @@ fn a_guard_over_a_call_parameter_is_refused_by_name() {
 /// defs, by identity, in table order: the canonical ledger as it was handed
 /// out (`0xF001` upward). Pinned here and in `ogar_vocab::arm_ledger`'s own
 /// tests; independent of the consumer.
-const GOLDEN_ARMS: [(&str, u16); 53] = [
+const GOLDEN_ARMS: [(&str, u16); 54] = [
     ("ogit-ocr/textline::action_def::recognize_line", 0xF001),
     ("ogit-ocr/page_image::action_def::recognize_page", 0xF002),
     (
@@ -488,6 +489,10 @@ const GOLDEN_ARMS: [(&str, u16); 53] = [
         "ogit-auth/group_membership::action_def::preview_lifecycle",
         0xF035,
     ),
+    (
+        "ogit-erp/commercial_document::action_def::action_post",
+        0xF039,
+    ),
 ];
 
 /// The arms of the retired sap table: still in the ledger (append-only),
@@ -505,12 +510,12 @@ fn all_defs() -> Vec<ActionDef> {
     domain_tables().iter().flat_map(|t| (t.actions)()).collect()
 }
 
-/// The arm is the def's own number: the 53 live arms are pinned, every one is in
+/// The arm is the def's own number: the 54 live arms are pinned, every one is in
 /// `0xF001..=0xFFFF`, and a refused row keeps its arm as its id.
 #[test]
 fn the_behaviour_arms_of_the_fifty_defs_are_pinned() {
     let defs = all_defs();
-    assert_eq!(defs.len(), 53);
+    assert_eq!(defs.len(), 54);
     for (def, (identity, arm)) in defs.iter().zip(GOLDEN_ARMS) {
         assert_eq!(def.identity, identity, "the golden list is in table order");
         assert_eq!(canonical_arm(&def.identity), Some(arm), "{identity}");
@@ -518,9 +523,9 @@ fn the_behaviour_arms_of_the_fifty_defs_are_pinned() {
     }
     let (_, outcomes) = census();
     let rows: Vec<_> = outcomes.iter().flat_map(|o| o.rows.iter()).collect();
-    assert_eq!(rows.len(), 53);
+    assert_eq!(rows.len(), 54);
     // The ledger keeps the three retired sap lines after the live ones.
-    assert_eq!(CANONICAL.len(), 56);
+    assert_eq!(CANONICAL.len(), 57);
     for (identity, arm) in RETIRED_ARMS {
         assert_eq!(canonical_arm(identity), Some(arm), "{identity}");
         assert!(
@@ -563,7 +568,7 @@ fn every_registered_id_is_class_over_an_f_arm_and_unique() {
             assert!(seen.insert(reg.behaviour), "{:#x} twice", reg.behaviour);
         }
     }
-    assert_eq!(seen.len(), 53);
+    assert_eq!(seen.len(), 54);
 }
 
 /// One consumer's full ids, pinned: OGAR's canon as the consumer (erp seat,
@@ -685,12 +690,13 @@ fn every_registered_method_resolves_under_its_class() {
             found += 1;
         }
     }
-    assert_eq!(found, 53);
-    // One classid per behaviour: sixteen classes carry them (textline,
+    assert_eq!(found, 54);
+    // One classid per behaviour: seventeen classes carry them (textline,
     // page_image, page_layout, ocr_renderer, document, patient, diagnosis,
     // lab_value, medication, treatment, vital_sign, osm_node, osm_way,
-    // erp_polyfill, auth_store, group_membership), 53 behaviours in all.
-    assert_eq!(store.class_count(), 53);
+    // erp_polyfill, auth_store, group_membership, commercial_document), 54
+    // behaviours in all.
+    assert_eq!(store.class_count(), 54);
 }
 
 /// Every registered method carries an effect class, the 53 are all
@@ -730,7 +736,7 @@ fn every_registered_method_carries_an_effect_class_and_only_folds_may_carry_f000
     }
     assert_eq!(
         by_class,
-        std::collections::BTreeMap::from([("external_host", 53)])
+        std::collections::BTreeMap::from([("external_host", 54)])
     );
     // The 17 ocr and document defs were LifecycleWrite while their output
     // names sat in `writes`; those are call results now, so they are
@@ -1304,12 +1310,14 @@ fn a_def_whose_class_the_consumer_lacks_is_refused_by_name() {
     assert_eq!(ok.registered().count(), 20);
 }
 
-/// The migration leaves the reading-only concepts without capabilities: no
-/// method lands on `commercial_document` (0x0202) or `billable_work_entry`
-/// (0x0103) (the ERP defs sit on the `erp_polyfill` seat, 0x020C), and the
-/// hot-plug join still answers `NoCapabilitiesFor` for them.
+/// The ERP defs sit on the `erp_polyfill` seat (0x020C), never on
+/// `commercial_document` (0x0202) or `billable_work_entry` (0x0103).
+/// `commercial_document` carries the Odoo table's behaviour only, for its
+/// executor; for erp-ledger the join answers `UnexpectedConsumer`, which
+/// lance-graph-ogar routes as reading-only. `billable_work_entry` still answers
+/// `NoCapabilitiesFor`.
 #[test]
-fn the_reading_only_concepts_still_answer_no_capabilities() {
+fn the_storage_concepts_carry_no_erp_behaviour() {
     let (_, outcomes) = census();
     let lefts: std::collections::BTreeSet<u16> = outcomes
         .iter()
@@ -1317,13 +1325,16 @@ fn the_reading_only_concepts_still_answer_no_capabilities() {
         .map(|r| r.on)
         .collect();
     assert!(lefts.contains(&class_ids::ERP_POLYFILL));
-    assert!(!lefts.contains(&class_ids::COMMERCIAL_DOCUMENT));
+    assert!(lefts.contains(&class_ids::COMMERCIAL_DOCUMENT));
     assert!(!lefts.contains(&class_ids::BILLABLE_WORK_ENTRY));
+    let odoo = outcomes.iter().find(|o| o.domain == "odoo").unwrap();
+    assert!(
+        odoo.registered()
+            .all(|r| r.on == class_ids::COMMERCIAL_DOCUMENT)
+    );
     assert_eq!(
         resolve_hotplug("erp-ledger", &[class_ids::COMMERCIAL_DOCUMENT], &[]),
-        Err(HotplugDrift::NoCapabilitiesFor(
-            class_ids::COMMERCIAL_DOCUMENT
-        ))
+        Err(HotplugDrift::UnexpectedConsumer("erp-ledger".into()))
     );
     assert_eq!(
         resolve_hotplug("erp-ledger", &[class_ids::BILLABLE_WORK_ENTRY], &[]),

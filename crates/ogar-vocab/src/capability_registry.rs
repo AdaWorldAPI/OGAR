@@ -235,6 +235,12 @@ pub fn domain_tables() -> Vec<DomainTable> {
         // (erp-rs `docs/proposals/sap-adapters-as-dt64-polyfill.md` §P0
         // decisions 2 and 3, reaffirmed 2026-12-04). The `sap` table that
         // briefly sat here is retired; its arm lines stay in the ledger.
+        DomainTable {
+            domain: "odoo",
+            expected_executors: crate::odoo_actions::ODOO_EXPECTED_EXECUTORS,
+            entries: odoo_entries,
+            actions: crate::odoo_actions::odoo_actions,
+        },
     ]
 }
 
@@ -451,9 +457,15 @@ fn document_entries() -> Vec<(String, u16)> {
 /// ERP domain rows ([`crate::erp_actions`], the erp-rs table), derived
 /// through the same generic [`entries_from_actions`] path as the others. All
 /// rows bind the `erp_polyfill` behaviour seat (`0x020C`), never
-/// `commercial_document`.
+/// `commercial_document` (which carries the Odoo table's behaviour only).
 fn erp_entries() -> Vec<(String, u16)> {
     entries_from_actions(&crate::erp_actions::erp_actions())
+}
+
+/// Odoo domain rows ([`crate::odoo_actions`], the odoo-rs table): Odoo's own
+/// behaviour on `commercial_document` (`0x0202`).
+fn odoo_entries() -> Vec<(String, u16)> {
+    entries_from_actions(&crate::odoo_actions::odoo_actions())
 }
 
 /// IAM policy rows ([`crate::iam_policy_actions`]), derived through the same
@@ -735,13 +747,24 @@ mod hotplug_tests {
         }
     }
 
-    /// `commercial_document` (0x0202) stays reading-only canon storage for
-    /// other consumers: the ERP table puts no capability on it.
+    /// `commercial_document` (0x0202) carries the Odoo table's capabilities
+    /// for its executor only. Any other consumer gets `UnexpectedConsumer`,
+    /// which lance-graph-ogar routes as reading-only canon storage, so erp-rs
+    /// keeps plugging it for its reading.
     #[test]
-    fn commercial_document_still_answers_no_capabilities() {
+    fn commercial_document_answers_odoo_capabilities_to_its_executor_only() {
+        let ids = &[crate::class_ids::COMMERCIAL_DOCUMENT];
+        let (_, caps) = resolve_hotplug("od-ontology", ids, &["action_post"])
+            .expect("the Odoo table resolves for its executor");
+        assert_eq!(caps, ["action_post"]);
         assert_eq!(
-            resolve_hotplug("erp-ledger", &[crate::class_ids::COMMERCIAL_DOCUMENT], &[]),
-            Err(HotplugDrift::NoCapabilitiesFor(0x0202))
+            resolve_hotplug("erp-ledger", ids, &[]),
+            Err(HotplugDrift::UnexpectedConsumer("erp-ledger".into()))
+        );
+        // The executor must cover the capability.
+        assert_eq!(
+            resolve_hotplug("od-ontology", ids, &[]),
+            Err(HotplugDrift::Uncovered("action_post".into()))
         );
     }
 
@@ -894,7 +917,7 @@ mod hotplug_tests {
 
     /// `DomainTable::actions` is the SAME rows `entries` is derived from:
     /// same length, same predicates in the same order, for every table, and
-    /// the six tables carry 14 / 6 / 20 / 3 / 7 / 3 defs.
+    /// the seven tables carry 14 / 6 / 20 / 3 / 7 / 3 / 1 defs.
     #[test]
     fn every_domain_table_exposes_the_defs_its_entries_derive_from() {
         let expected = [
@@ -904,6 +927,7 @@ mod hotplug_tests {
             ("document", 3),
             ("erp", 7),
             ("iam_policy", 3),
+            ("odoo", 1),
         ];
         let tables = domain_tables();
         assert_eq!(tables.len(), expected.len());

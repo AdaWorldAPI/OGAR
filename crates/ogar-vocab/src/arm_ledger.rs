@@ -208,6 +208,11 @@ pub const CANONICAL: &[(&str, u16)] = &[
     ),
     ("ogit-erp/sap_polyfill::action_def::read_entry", 0xF037),
     ("ogit-erp/sap_polyfill::action_def::emit_row", 0xF038),
+    // Odoo on commercial_document (the odoo-rs table).
+    (
+        "ogit-erp/commercial_document::action_def::action_post",
+        0xF039,
+    ),
 ];
 
 /// The canonical arm of the behaviour with this `identity`, if OGAR has
@@ -382,7 +387,7 @@ mod tests {
     /// The canonical ledger, pinned literally: identity and arm, in order.
     /// Append a line here together with the line in [`CANONICAL`]; never edit,
     /// remove, renumber or reorder one.
-    const GOLDEN: [(&str, u16); 56] = [
+    const GOLDEN: [(&str, u16); 57] = [
         ("ogit-ocr/textline::action_def::recognize_line", 0xF001),
         ("ogit-ocr/page_image::action_def::recognize_page", 0xF002),
         (
@@ -499,6 +504,10 @@ mod tests {
         ),
         ("ogit-erp/sap_polyfill::action_def::read_entry", 0xF037),
         ("ogit-erp/sap_polyfill::action_def::emit_row", 0xF038),
+        (
+            "ogit-erp/commercial_document::action_def::action_post",
+            0xF039,
+        ),
     ];
 
     #[test]
@@ -550,8 +559,8 @@ mod tests {
                 n += 1;
             }
         }
-        // 56 ledger lines, 53 live defs: the three retired sap lines stay.
-        assert_eq!(n, 53);
+        // 57 ledger lines, 54 live defs: the three retired sap lines stay.
+        assert_eq!(n, 54);
     }
 
     #[test]

@@ -24,10 +24,12 @@
 //! # Why the subject is the seat, not `commercial_document`
 //!
 //! The subject is `erp_polyfill`, the ERP consumer's behaviour seat, and not
-//! `commercial_document` (`0x0202`): lance-graph-ogar routes
-//! `commercial_document` as a reading-only canon storage domain for other
-//! consumers, so it must keep answering `NoCapabilitiesFor`. No capability in
-//! this table is declared on any concept other than `erp_polyfill`.
+//! `commercial_document` (`0x0202`): erp-rs plugs `commercial_document` for its
+//! reading, and Odoo's own behaviour on that concept belongs to the odoo-rs
+//! table ([`crate::odoo_actions`]). For erp-ledger the join answers
+//! `UnexpectedConsumer` on `0x0202`, which lance-graph-ogar routes as a
+//! reading-only canon storage domain. No capability in this table is declared
+//! on any concept other than `erp_polyfill`.
 //!
 //! # Name-only ActionDefs (empty effect facts)
 //!

@@ -60,6 +60,7 @@ pub mod healthcare_actions;
 /// templates of `ogar-rbac`, hot-plugged by their consumer.
 pub mod iam_policy_actions;
 pub mod ocr_actions;
+pub mod odoo_actions;
 pub use effect_class::{EffectClass, classify as classify_effect};
 /// The general loose-ends-as-DTO residual ([`residual::ResidualRepresentation`])
 /// — the doctrine `{ surface, storage, handler, unresolved_reason }` slag shape.
