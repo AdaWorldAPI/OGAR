@@ -180,7 +180,9 @@ use lance_graph_dt64::{
 };
 use ogar_vocab::arm_ledger::ConsumerArms;
 pub use ogar_vocab::arm_ledger::LedgerRefusal;
-use ogar_vocab::capability_registry::{DomainTable, HotplugDrift, resolve_hotplug};
+use ogar_vocab::capability_registry::{
+    DomainTable, HotplugDrift, resolve_hotplug, resolve_hotplug_with,
+};
 use ogar_vocab::effect_class::{EffectClass, classify};
 use ogar_vocab::{ActionDef, CallParam, KausalSpec, canonical_concept_id};
 
@@ -940,5 +942,42 @@ pub fn register_domain_table_activated_with_arms<
     subjects.sort_unstable();
     subjects.dedup();
     resolve_hotplug(consumer, &subjects, covered).map_err(TableRefusal::NotActivated)?;
+    register_domain_table_with_arms(store, view, classes, arms, table, schema_rev)
+}
+
+/// Register a capability table the CONSUMER owns, after hot-plug resolution
+/// that includes that table ([`resolve_hotplug_with`]).
+///
+/// This is how a consumer adds its own behaviour without editing OGAR: the
+/// table, its consumer classes and its consumer arms (`0xF800..=0xFFFF`) all
+/// live in the consumer's crate. OGAR still checks that every subject classid
+/// is minted, that the table names `consumer` as its executor, that coverage
+/// matches in both directions, and that no OGAR table assigns those subjects
+/// to a different executor. The table is not registered in OGAR, so other
+/// consumers resolving the same classids are unaffected.
+///
+/// Use [`register_domain_table_activated_with_arms`] for one of OGAR's own
+/// tables. On [`TableRefusal::NotActivated`] the store is unchanged.
+///
+/// # Errors
+///
+/// [`TableRefusal::NotActivated`] with the [`HotplugDrift`], else as
+/// [`register_domain_table_with_arms`].
+#[allow(clippy::too_many_arguments)]
+pub fn register_consumer_table_activated<V: ClassView + ?Sized, C: ConsumerClasses + ?Sized>(
+    store: &mut BindStore,
+    view: &V,
+    classes: &C,
+    arms: &ConsumerArms,
+    table: &DomainTable,
+    consumer: &str,
+    covered: &[&str],
+    schema_rev: SchemaRev,
+) -> Result<TableOutcome, TableRefusal> {
+    let mut subjects: Vec<u16> = (table.entries)().into_iter().map(|(_, id)| id).collect();
+    subjects.sort_unstable();
+    subjects.dedup();
+    resolve_hotplug_with(consumer, &subjects, covered, &[table])
+        .map_err(TableRefusal::NotActivated)?;
     register_domain_table_with_arms(store, view, classes, arms, table, schema_rev)
 }

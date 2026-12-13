@@ -8,8 +8,8 @@ use lance_graph_contract::set_algebra::{Logic, SetExpr};
 use lance_graph_dt64::{BindStore, MethodId, Refusal, SchemaRev};
 use ogar_action_handler::dt64::{
     BehaviourArmRefusal, BehaviourView, CanonicalClasses, ClassMap, ConvertRefusal, FieldRole,
-    LedgerRefusal, TableOutcome, TableRefusal, method_of, register_defs_with_arms,
-    register_domain_table, register_domain_table_activated,
+    LedgerRefusal, TableOutcome, TableRefusal, method_of, register_consumer_table_activated,
+    register_defs_with_arms, register_domain_table, register_domain_table_activated,
     register_domain_table_activated_with_arms, register_domain_table_for,
     register_domain_table_with_arms,
 };
@@ -1539,6 +1539,117 @@ fn the_activated_entry_point_takes_the_consumer_ledger() {
     assert_eq!(store.class_count(), 0);
     let ok = run(&mut store, &good, "medcare-rs").expect("green");
     assert_eq!(ok.registered().count(), 20);
+}
+
+// ── a capability table the consumer owns ────────────────────────────────────
+
+/// One name-only `action_post` on `commercial_document`, owned by a consumer.
+fn odoo_example_actions() -> Vec<ActionDef> {
+    let mut d = ActionDef::new(
+        "ogit-erp/commercial_document::action_def::action_post",
+        "action_post",
+        "ogit-erp/commercial_document",
+    );
+    d.kausal = Some(KausalSpec::External);
+    vec![d]
+}
+
+fn odoo_example_entries() -> Vec<(String, u16)> {
+    ogar_vocab::capability_registry::entries_from_actions(&odoo_example_actions())
+}
+
+/// A consumer registers behaviour on a shared concept from its own crate:
+/// its own table, its own arm, activated against that table only.
+///
+/// FAILS IF: the consumer path does not register, the table is accepted by
+/// OGAR's central path as well (which would mean it became central), the
+/// consumer can use an arm from OGAR's range, or a failed activation touches
+/// the store.
+#[test]
+fn a_consumer_owned_table_registers_through_its_own_activation() {
+    let view = OgarClassView::new();
+    let table = DomainTable {
+        domain: "odoo-example",
+        expected_executors: &["odoo-example"],
+        entries: odoo_example_entries,
+        actions: odoo_example_actions,
+    };
+    let id = "ogit-erp/commercial_document::action_def::action_post";
+    let arms = ConsumerArms::new().with(id, 0xF800);
+    let covered = &["action_post"];
+
+    // OGAR's own path does not know the table: 0x0202 has no capability there.
+    let mut store = BindStore::new();
+    assert_eq!(
+        register_domain_table_activated_with_arms(
+            &mut store,
+            &view,
+            &CanonicalClasses,
+            &arms,
+            &table,
+            "odoo-example",
+            covered,
+            REV,
+        )
+        .err(),
+        Some(TableRefusal::NotActivated(HotplugDrift::NoCapabilitiesFor(
+            0x0202
+        )))
+    );
+    // A different executor cannot borrow the table.
+    assert!(matches!(
+        register_consumer_table_activated(
+            &mut store,
+            &view,
+            &CanonicalClasses,
+            &arms,
+            &table,
+            "erp-ledger",
+            covered,
+            REV,
+        ),
+        Err(TableRefusal::NotActivated(
+            HotplugDrift::UnexpectedConsumer(_)
+        ))
+    ));
+    // An arm in OGAR's range is refused after activation.
+    assert!(matches!(
+        register_consumer_table_activated(
+            &mut store,
+            &view,
+            &CanonicalClasses,
+            &ConsumerArms::new().with(id, 0xF7FF),
+            &table,
+            "odoo-example",
+            covered,
+            REV,
+        ),
+        Err(TableRefusal::Arm(_))
+    ));
+    assert_eq!(store.class_count(), 0, "refusals leave the store unchanged");
+
+    let ok = register_consumer_table_activated(
+        &mut store,
+        &view,
+        &CanonicalClasses,
+        &arms,
+        &table,
+        "odoo-example",
+        covered,
+        REV,
+    )
+    .expect("the owning consumer registers");
+    let reg: Vec<_> = ok.registered().collect();
+    assert_eq!(reg.len(), 1);
+    assert_eq!(reg[0].capability, "action_post");
+    assert_eq!(reg[0].arm, 0xF800, "the consumer's own arm");
+    assert_eq!(store.class_count(), 1);
+
+    // Nothing became central: every consumer still sees 0x0202 as reading-only.
+    assert_eq!(
+        resolve_hotplug("odoo-example", &[class_ids::COMMERCIAL_DOCUMENT], &[]),
+        Err(HotplugDrift::NoCapabilitiesFor(0x0202))
+    );
 }
 
 // ── a generic concept shared by two consumers ───────────────────────────────
