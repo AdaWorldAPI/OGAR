@@ -357,6 +357,7 @@ mod tests {
             Some("float"),
             Some("double"),
             Some("real"),
+            Some("json"),
             Some("many2one"),
             None,
         ] {
@@ -391,7 +392,7 @@ mod tests {
                 "duplicate row: {name}"
             );
         }
-        assert_eq!(PG_TYPES.len(), 39, "rows in data/pg_types.conf");
+        assert_eq!(PG_TYPES.len(), 41, "rows in data/pg_types.conf");
     }
 
     #[test]
@@ -408,6 +409,7 @@ mod tests {
             ("date", "date"),
             ("numeric", "monetary"),
             ("double precision", "float"),
+            ("jsonb", "json"),
         ] {
             assert_eq!(
                 canonical_pg_data_type(pg),
@@ -418,7 +420,7 @@ mod tests {
         // Types the adapter never emits stay distinct from every emitted type,
         // including the TEXT fallback — otherwise a jsonb column would compare
         // equal to a lifted string and hide the drift.
-        for pg in ["jsonb", "bytea", "timestamp with time zone", "smallint"] {
+        for pg in ["bytea", "timestamp with time zone", "smallint"] {
             let c = canonical_pg_data_type(pg);
             assert_eq!(c, pg.to_ascii_uppercase());
             assert_ne!(c, "TEXT", "{pg}");
