@@ -249,6 +249,10 @@ fn lift_model_with_language(model: &Model, language: Language) -> Class {
 ///   `Field`'s `field_type` (the lowercased Odoo constructor — `char` /
 ///   `integer` / `monetary` / …), so the emitters pick a concrete wrapper type
 ///   instead of the untyped `OgScalar` fallback.
+/// - `Field::not_null == Some(true)` (Odoo `required=True`) → the attribute's
+///   `AttributeOptions::required = Some(true)`, or a Many2one's
+///   `Association::optional = Some(false)`. Any other value leaves both `None`:
+///   for Odoo an absent fact is unknown, not nullable.
 /// - compute field (`emitted_by` set) → [`ComputedField`] (method +
 ///   `@api.depends`), in addition to its Attribute / Association above.
 fn project_odoo_fields(class: &mut Class, model: &Model) {
@@ -259,6 +263,14 @@ fn project_odoo_fields(class: &mut Class, model: &Model) {
             let mut assoc = Association::new(kind, &field.name);
             assoc.class_name = Some(comodel.clone());
             assoc.inverse_of = field.inverse_name.clone();
+            // `required=True` on a Many2one: the FK column is NOT NULL, i.e.
+            // the association is not optional. Absence stays `None` (see the
+            // attribute arm below for why it is not "nullable").
+            // Only a Many2one has a column on this table; a One2many is the
+            // comodel's Many2one and a Many2many a relation table.
+            if field.not_null == Some(true) && field.relation_kind.as_deref() == Some("many2one") {
+                assoc.optional = Some(false);
+            }
             class.associations.push(assoc);
         } else {
             let mut attr = Attribute::new(&field.name);
@@ -267,6 +279,14 @@ fn project_odoo_fields(class: &mut Class, model: &Model) {
             // untyped OgScalar fallback. None for a field whose type ruff did
             // not capture → OgScalar (the safe default).
             attr.type_name = field.field_type.clone();
+            // `required=True` (ruff sets `not_null` from a literal `required=`)
+            // is NOT NULL. Unlike the total schema stratum of
+            // `project_total_schema_fields`, `None` here does not mean
+            // nullable: ruff also leaves it `None` for a non-literal
+            // `required=`, so it stays unknown rather than becoming `Some(false)`.
+            if field.not_null == Some(true) {
+                attr.options.required = Some(true);
+            }
             class.attributes.push(attr);
         }
         if let Some(compute_method) = &field.emitted_by {
@@ -1390,13 +1410,11 @@ mod tests {
         assert_eq!(by_name("id").options.required, Some(true));
     }
 
-    /// The Odoo path is completely unaffected by the Rails schema-field
-    /// projection (GAP-1 is additive per-language, not a shared code path
-    /// change): `project_odoo_fields` never sets `required` at all, so
-    /// `AttributeOptions::required` stays `None` for every Odoo-lifted
-    /// attribute — zero drift on the existing Odoo lift/emit tests.
+    /// An Odoo field whose `not_null` is unset (no literal `required=True`)
+    /// keeps `AttributeOptions::required` at `None`: unknown, not nullable, so
+    /// the existing Odoo lift/emit output does not drift.
     #[test]
-    fn lift_model_python_never_sets_required_zero_drift() {
+    fn lift_model_python_leaves_required_unset_without_not_null() {
         let class = lift_model_python(&mk_odoo_model());
         for attr in &class.attributes {
             assert_eq!(
@@ -1405,6 +1423,30 @@ mod tests {
                 attr.name
             );
         }
+    }
+
+    /// `required=True` reaches the lift: a scalar becomes `required:
+    /// Some(true)`, a Many2one `optional: Some(false)`; a field without it, and
+    /// a One2many even if ruff were to mark it, stay `None`.
+    #[test]
+    fn lift_model_python_wires_odoo_required() {
+        let mut m = mk_odoo_model();
+        for f in &mut m.fields {
+            if matches!(
+                f.name.as_str(),
+                "name" | "partner_id" | "line_ids" | "tag_ids"
+            ) {
+                f.not_null = Some(true);
+            }
+        }
+        let class = lift_model_python(&m);
+        let attr = |n: &str| class.attributes.iter().find(|a| a.name == n).unwrap();
+        let assoc = |n: &str| class.associations.iter().find(|a| a.name == n).unwrap();
+        assert_eq!(attr("name").options.required, Some(true));
+        assert_eq!(attr("amount_total").options.required, None);
+        assert_eq!(assoc("partner_id").optional, Some(false));
+        assert_eq!(assoc("line_ids").optional, None);
+        assert_eq!(assoc("tag_ids").optional, None);
     }
 
     #[test]
