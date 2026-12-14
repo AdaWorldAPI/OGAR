@@ -147,7 +147,7 @@ fn emit_class(class: &Class, out: &mut String) {
 }
 
 fn emit_column(attr: &Attribute) -> String {
-    let pg_type = ogar_type_to_postgres(attr.type_name.as_deref());
+    let pg_type = postgres_type(attr.type_name.as_deref());
     // IR-canonical: `options.required == Some(true)` is the NOT NULL
     // marker. `None` ("unset") and `Some(false)` both mean "no NOT NULL
     // constraint emitted" — nullable is the safe default absent an
@@ -159,23 +159,39 @@ fn emit_column(attr: &Attribute) -> String {
     }
 }
 
-/// Map an OGAR canonical `type_name` (`"string"`, `"integer"`, …) to a
-/// PostgreSQL type. Lengths / precision-scale are not carried by the IR,
-/// so `TEXT` / `NUMERIC` are the safe unparameterized fallbacks (mirrors
-/// the ClickHouse adapter's untyped-fallback discipline).
-fn ogar_type_to_postgres(t: Option<&str>) -> String {
+/// Map an OGAR canonical `type_name` (`"string"`, `"integer"`, …) to the
+/// PostgreSQL column type [`emit_postgres_ddl`] writes for it. Lengths /
+/// precision-scale are not carried by the IR, so `TEXT` / `NUMERIC` are the
+/// safe unparameterized fallbacks (mirrors the ClickHouse adapter's
+/// untyped-fallback discipline). Matching is case-insensitive; an unknown or
+/// absent type maps to `TEXT`.
+///
+/// Public so a consumer can compare a lifted [`Class`] against a real
+/// database schema in PostgreSQL-type space — the types this adapter would
+/// emit — without restating the mapping. [`parity::check_parity`] compares
+/// raw `type_name` strings; normalize both sides through this function first
+/// when one side was read from `information_schema`.
+///
+/// ```
+/// use ogar_adapter_postgres_ddl::postgres_type;
+/// assert_eq!(postgres_type(Some("monetary")), "NUMERIC");
+/// assert_eq!(postgres_type(Some("Char")), "TEXT");
+/// assert_eq!(postgres_type(None), "TEXT");
+/// ```
+#[must_use]
+pub fn postgres_type(t: Option<&str>) -> &'static str {
     match t.map(|s| s.to_ascii_lowercase()).as_deref() {
-        Some("string") | Some("char") | Some("html") | Some("binary") => "TEXT".to_string(),
-        Some("text") => "TEXT".to_string(),
-        Some("integer") | Some("int") => "INTEGER".to_string(),
-        Some("bigint") => "BIGINT".to_string(),
-        Some("boolean") | Some("bool") => "BOOLEAN".to_string(),
-        Some("datetime") | Some("timestamp") => "TIMESTAMP".to_string(),
-        Some("date") => "DATE".to_string(),
-        Some("decimal") | Some("monetary") | Some("numeric") => "NUMERIC".to_string(),
-        Some("float") | Some("double") | Some("real") => "DOUBLE PRECISION".to_string(),
-        None => "TEXT".to_string(),
-        Some(_other) => "TEXT".to_string(),
+        Some("string") | Some("char") | Some("html") | Some("binary") => "TEXT",
+        Some("text") => "TEXT",
+        Some("integer") | Some("int") => "INTEGER",
+        Some("bigint") => "BIGINT",
+        Some("boolean") | Some("bool") => "BOOLEAN",
+        Some("datetime") | Some("timestamp") => "TIMESTAMP",
+        Some("date") => "DATE",
+        Some("decimal") | Some("monetary") | Some("numeric") => "NUMERIC",
+        Some("float") | Some("double") | Some("real") => "DOUBLE PRECISION",
+        None => "TEXT",
+        Some(_other) => "TEXT",
     }
 }
 
@@ -242,6 +258,48 @@ mod tests {
         let c = Class::new("sale.order");
         let ddl = emit_postgres_ddl(&[c]);
         assert!(ddl.contains("CREATE TABLE \"sale.order\" ("), "got: {ddl}");
+    }
+
+    #[test]
+    fn postgres_type_is_the_type_the_ddl_writes() {
+        // Every mapped name, plus the two fallbacks, must yield exactly the
+        // column type emit_postgres_ddl puts on the line.
+        for t in [
+            Some("string"),
+            Some("CHAR"),
+            Some("html"),
+            Some("binary"),
+            Some("text"),
+            Some("integer"),
+            Some("int"),
+            Some("bigint"),
+            Some("boolean"),
+            Some("bool"),
+            Some("datetime"),
+            Some("timestamp"),
+            Some("date"),
+            Some("decimal"),
+            Some("monetary"),
+            Some("numeric"),
+            Some("float"),
+            Some("double"),
+            Some("real"),
+            Some("many2one"),
+            None,
+        ] {
+            let mut c = Class::new("t");
+            let mut a = Attribute::new("x");
+            a.type_name = t.map(Into::into);
+            c.attributes.push(a);
+            let ddl = emit_postgres_ddl(&[c]);
+            assert!(
+                ddl.contains(&format!("    x {}\n", postgres_type(t))),
+                "{t:?} -> {} not in: {ddl}",
+                postgres_type(t)
+            );
+        }
+        assert_eq!(postgres_type(Some("float")), "DOUBLE PRECISION");
+        assert_eq!(postgres_type(Some("many2one")), "TEXT");
     }
 
     #[test]
