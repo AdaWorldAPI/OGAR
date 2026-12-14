@@ -147,7 +147,7 @@ fn emit_class(class: &Class, out: &mut String) {
 }
 
 fn emit_column(attr: &Attribute) -> String {
-    let pg_type = ogar_type_to_postgres(attr.type_name.as_deref());
+    let pg_type = postgres_type(attr.type_name.as_deref());
     // IR-canonical: `options.required == Some(true)` is the NOT NULL
     // marker. `None` ("unset") and `Some(false)` both mean "no NOT NULL
     // constraint emitted" — nullable is the safe default absent an
@@ -159,23 +159,81 @@ fn emit_column(attr: &Attribute) -> String {
     }
 }
 
-/// Map an OGAR canonical `type_name` (`"string"`, `"integer"`, …) to a
-/// PostgreSQL type. Lengths / precision-scale are not carried by the IR,
-/// so `TEXT` / `NUMERIC` are the safe unparameterized fallbacks (mirrors
-/// the ClickHouse adapter's untyped-fallback discipline).
-fn ogar_type_to_postgres(t: Option<&str>) -> String {
+/// Map an OGAR canonical `type_name` (`"string"`, `"integer"`, …) to the
+/// PostgreSQL column type [`emit_postgres_ddl`] writes for it. Lengths /
+/// precision-scale are not carried by the IR, so `TEXT` / `NUMERIC` are the
+/// safe unparameterized fallbacks (mirrors the ClickHouse adapter's
+/// untyped-fallback discipline). Matching is case-insensitive; an unknown or
+/// absent type maps to `TEXT`.
+///
+/// Public so a consumer can compare a lifted [`Class`] against a real
+/// database schema in PostgreSQL-type space — the types this adapter would
+/// emit — without restating the mapping. It accepts **OGAR** type names
+/// only: a PostgreSQL spelling such as `double precision` is not an OGAR
+/// name and falls through to `TEXT`. Canonicalize the database side with
+/// [`canonical_pg_data_type`] instead, then compare the two results.
+///
+/// ```
+/// use ogar_adapter_postgres_ddl::postgres_type;
+/// assert_eq!(postgres_type(Some("monetary")), "NUMERIC");
+/// assert_eq!(postgres_type(Some("Char")), "TEXT");
+/// assert_eq!(postgres_type(None), "TEXT");
+/// ```
+#[must_use]
+pub fn postgres_type(t: Option<&str>) -> &'static str {
     match t.map(|s| s.to_ascii_lowercase()).as_deref() {
-        Some("string") | Some("char") | Some("html") | Some("binary") => "TEXT".to_string(),
-        Some("text") => "TEXT".to_string(),
-        Some("integer") | Some("int") => "INTEGER".to_string(),
-        Some("bigint") => "BIGINT".to_string(),
-        Some("boolean") | Some("bool") => "BOOLEAN".to_string(),
-        Some("datetime") | Some("timestamp") => "TIMESTAMP".to_string(),
-        Some("date") => "DATE".to_string(),
-        Some("decimal") | Some("monetary") | Some("numeric") => "NUMERIC".to_string(),
-        Some("float") | Some("double") | Some("real") => "DOUBLE PRECISION".to_string(),
-        None => "TEXT".to_string(),
-        Some(_other) => "TEXT".to_string(),
+        Some("string") | Some("char") | Some("html") | Some("binary") => "TEXT",
+        Some("text") => "TEXT",
+        Some("integer") | Some("int") => "INTEGER",
+        Some("bigint") => "BIGINT",
+        Some("boolean") | Some("bool") => "BOOLEAN",
+        Some("datetime") | Some("timestamp") => "TIMESTAMP",
+        Some("date") => "DATE",
+        Some("decimal") | Some("monetary") | Some("numeric") => "NUMERIC",
+        Some("float") | Some("double") | Some("real") => "DOUBLE PRECISION",
+        None => "TEXT",
+        Some(_other) => "TEXT",
+    }
+}
+
+/// Canonicalize a PostgreSQL `information_schema.columns.data_type` value into
+/// the type space [`postgres_type`] returns, so a column read from a live
+/// database compares directly against the type this adapter would emit for
+/// an OGAR attribute.
+///
+/// The character types (`character varying`, `character`, `text`) all map to
+/// `TEXT`: the IR carries no length, so this adapter emits `TEXT` for every
+/// string type, and a length limit is a separate column
+/// (`character_maximum_length`), not a type difference. The timestamp and
+/// time-zone spellings map to the adapter's `TIMESTAMP`. Any other type —
+/// `jsonb`, `bytea`, `timestamp with time zone`, … — is returned upper-cased
+/// as itself, so it never silently equals a type the adapter emits and a
+/// comparison reports it.
+///
+/// ```
+/// use ogar_adapter_postgres_ddl::{canonical_pg_data_type, postgres_type};
+/// assert_eq!(canonical_pg_data_type("double precision"), postgres_type(Some("float")));
+/// assert_eq!(canonical_pg_data_type("character varying"), postgres_type(Some("char")));
+/// assert_eq!(
+///     canonical_pg_data_type("timestamp without time zone"),
+///     postgres_type(Some("datetime"))
+/// );
+/// assert_eq!(canonical_pg_data_type("jsonb"), "JSONB");
+/// ```
+#[must_use]
+pub fn canonical_pg_data_type(data_type: &str) -> String {
+    match data_type.trim().to_ascii_lowercase().as_str() {
+        "character varying" | "varchar" | "character" | "char" | "bpchar" | "text" => {
+            "TEXT".to_string()
+        }
+        "integer" | "int" | "int4" => "INTEGER".to_string(),
+        "bigint" | "int8" => "BIGINT".to_string(),
+        "boolean" | "bool" => "BOOLEAN".to_string(),
+        "timestamp without time zone" | "timestamp" => "TIMESTAMP".to_string(),
+        "date" => "DATE".to_string(),
+        "numeric" | "decimal" => "NUMERIC".to_string(),
+        "double precision" | "float8" => "DOUBLE PRECISION".to_string(),
+        other => other.to_ascii_uppercase(),
     }
 }
 
@@ -242,6 +300,79 @@ mod tests {
         let c = Class::new("sale.order");
         let ddl = emit_postgres_ddl(&[c]);
         assert!(ddl.contains("CREATE TABLE \"sale.order\" ("), "got: {ddl}");
+    }
+
+    #[test]
+    fn postgres_type_is_the_type_the_ddl_writes() {
+        // Every mapped name, plus the two fallbacks, must yield exactly the
+        // column type emit_postgres_ddl puts on the line.
+        for t in [
+            Some("string"),
+            Some("CHAR"),
+            Some("html"),
+            Some("binary"),
+            Some("text"),
+            Some("integer"),
+            Some("int"),
+            Some("bigint"),
+            Some("boolean"),
+            Some("bool"),
+            Some("datetime"),
+            Some("timestamp"),
+            Some("date"),
+            Some("decimal"),
+            Some("monetary"),
+            Some("numeric"),
+            Some("float"),
+            Some("double"),
+            Some("real"),
+            Some("many2one"),
+            None,
+        ] {
+            let mut c = Class::new("t");
+            let mut a = Attribute::new("x");
+            a.type_name = t.map(Into::into);
+            c.attributes.push(a);
+            let ddl = emit_postgres_ddl(&[c]);
+            assert!(
+                ddl.contains(&format!("    x {}\n", postgres_type(t))),
+                "{t:?} -> {} not in: {ddl}",
+                postgres_type(t)
+            );
+        }
+        assert_eq!(postgres_type(Some("float")), "DOUBLE PRECISION");
+        assert_eq!(postgres_type(Some("many2one")), "TEXT");
+    }
+
+    #[test]
+    fn canonical_pg_data_type_meets_postgres_type_and_keeps_the_rest_distinct() {
+        // Each information_schema spelling lands on the type the adapter
+        // emits for the matching OGAR name.
+        for (pg, ogar) in [
+            ("character varying", "char"),
+            ("text", "text"),
+            ("integer", "integer"),
+            ("bigint", "bigint"),
+            ("boolean", "boolean"),
+            ("timestamp without time zone", "datetime"),
+            ("date", "date"),
+            ("numeric", "monetary"),
+            ("double precision", "float"),
+        ] {
+            assert_eq!(
+                canonical_pg_data_type(pg),
+                postgres_type(Some(ogar)),
+                "{pg}"
+            );
+        }
+        // Types the adapter never emits stay distinct from every emitted type,
+        // including the TEXT fallback — otherwise a jsonb column would compare
+        // equal to a lifted string and hide the drift.
+        for pg in ["jsonb", "bytea", "timestamp with time zone", "smallint"] {
+            let c = canonical_pg_data_type(pg);
+            assert_eq!(c, pg.to_ascii_uppercase());
+            assert_ne!(c, "TEXT", "{pg}");
+        }
     }
 
     #[test]
