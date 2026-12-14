@@ -181,19 +181,8 @@ fn emit_column(attr: &Attribute) -> String {
 /// ```
 #[must_use]
 pub fn postgres_type(t: Option<&str>) -> &'static str {
-    match t.map(|s| s.to_ascii_lowercase()).as_deref() {
-        Some("string") | Some("char") | Some("html") | Some("binary") => "TEXT",
-        Some("text") => "TEXT",
-        Some("integer") | Some("int") => "INTEGER",
-        Some("bigint") => "BIGINT",
-        Some("boolean") | Some("bool") => "BOOLEAN",
-        Some("datetime") | Some("timestamp") => "TIMESTAMP",
-        Some("date") => "DATE",
-        Some("decimal") | Some("monetary") | Some("numeric") => "NUMERIC",
-        Some("float") | Some("double") | Some("real") => "DOUBLE PRECISION",
-        None => "TEXT",
-        Some(_other) => "TEXT",
-    }
+    t.and_then(|name| lookup(Side::Ogar, name))
+        .unwrap_or("TEXT")
 }
 
 /// Canonicalize a PostgreSQL `information_schema.columns.data_type` value into
@@ -222,19 +211,61 @@ pub fn postgres_type(t: Option<&str>) -> &'static str {
 /// ```
 #[must_use]
 pub fn canonical_pg_data_type(data_type: &str) -> String {
-    match data_type.trim().to_ascii_lowercase().as_str() {
-        "character varying" | "varchar" | "character" | "char" | "bpchar" | "text" => {
-            "TEXT".to_string()
-        }
-        "integer" | "int" | "int4" => "INTEGER".to_string(),
-        "bigint" | "int8" => "BIGINT".to_string(),
-        "boolean" | "bool" => "BOOLEAN".to_string(),
-        "timestamp without time zone" | "timestamp" => "TIMESTAMP".to_string(),
-        "date" => "DATE".to_string(),
-        "numeric" | "decimal" => "NUMERIC".to_string(),
-        "double precision" | "float8" => "DOUBLE PRECISION".to_string(),
-        other => other.to_ascii_uppercase(),
+    lookup(Side::Pg, data_type)
+        .map_or_else(|| data_type.trim().to_ascii_uppercase(), str::to_string)
+}
+
+/// The type conventions table, `data/pg_types.conf`: one `<side> <spelling>
+/// <PG type>` row per tab-separated line. Adding a type is a row there, not
+/// a code change.
+const PG_TYPES_CONF: &str = include_str!("../data/pg_types.conf");
+
+/// Which column of the conventions table a spelling belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// An OGAR attribute `type_name`.
+    Ogar,
+    /// An `information_schema.columns.data_type` value.
+    Pg,
+}
+
+/// One parsed conventions row, or the reason a line is not one. Comments and
+/// blank lines are `None`.
+fn parse_row(line: &str) -> Option<Result<(Side, &str, &str), String>> {
+    let line = line.trim_end();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
     }
+    let mut cols = line.split('\t');
+    let row = match (cols.next(), cols.next(), cols.next(), cols.next()) {
+        (Some("ogar"), Some(name), Some(pg), None) => Ok((Side::Ogar, name, pg)),
+        (Some("pg"), Some(name), Some(pg), None) => Ok((Side::Pg, name, pg)),
+        _ => Err(format!("malformed pg_types.conf row: {line:?}")),
+    };
+    Some(row)
+}
+
+/// Every well-formed row of [`PG_TYPES_CONF`], with spellings lower-cased.
+/// A malformed row is skipped here and caught by the
+/// `pg_types_conf_rows_are_all_well_formed` test.
+static PG_TYPES: std::sync::LazyLock<Vec<(Side, String, &'static str)>> =
+    std::sync::LazyLock::new(|| {
+        PG_TYPES_CONF
+            .lines()
+            .filter_map(parse_row)
+            .filter_map(Result::ok)
+            .map(|(side, name, pg)| (side, name.to_ascii_lowercase(), pg))
+            .collect()
+    });
+
+/// The PG type the conventions table gives `spelling` on `side`, matched
+/// case-insensitively and ignoring surrounding whitespace.
+fn lookup(side: Side, spelling: &str) -> Option<&'static str> {
+    let key = spelling.trim().to_ascii_lowercase();
+    PG_TYPES
+        .iter()
+        .find(|(s, name, _)| *s == side && *name == key)
+        .map(|(_, _, pg)| *pg)
 }
 
 /// Quote a PostgreSQL identifier with double-quotes when it isn't a safe
@@ -342,6 +373,25 @@ mod tests {
         }
         assert_eq!(postgres_type(Some("float")), "DOUBLE PRECISION");
         assert_eq!(postgres_type(Some("many2one")), "TEXT");
+    }
+
+    #[test]
+    fn pg_types_conf_rows_are_all_well_formed() {
+        let bad: Vec<String> = PG_TYPES_CONF
+            .lines()
+            .filter_map(parse_row)
+            .filter_map(Result::err)
+            .collect();
+        assert!(bad.is_empty(), "{bad:?}");
+        // Each spelling appears once per side, so a lookup is unambiguous.
+        let mut seen = std::collections::BTreeSet::new();
+        for (side, name, _) in PG_TYPES.iter() {
+            assert!(
+                seen.insert((*side == Side::Ogar, name.clone())),
+                "duplicate row: {name}"
+            );
+        }
+        assert_eq!(PG_TYPES.len(), 39, "rows in data/pg_types.conf");
     }
 
     #[test]
