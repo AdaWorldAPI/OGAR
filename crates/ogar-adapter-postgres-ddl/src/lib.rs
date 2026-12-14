@@ -168,9 +168,10 @@ fn emit_column(attr: &Attribute) -> String {
 ///
 /// Public so a consumer can compare a lifted [`Class`] against a real
 /// database schema in PostgreSQL-type space — the types this adapter would
-/// emit — without restating the mapping. [`parity::check_parity`] compares
-/// raw `type_name` strings; normalize both sides through this function first
-/// when one side was read from `information_schema`.
+/// emit — without restating the mapping. It accepts **OGAR** type names
+/// only: a PostgreSQL spelling such as `double precision` is not an OGAR
+/// name and falls through to `TEXT`. Canonicalize the database side with
+/// [`canonical_pg_data_type`] instead, then compare the two results.
 ///
 /// ```
 /// use ogar_adapter_postgres_ddl::postgres_type;
@@ -192,6 +193,47 @@ pub fn postgres_type(t: Option<&str>) -> &'static str {
         Some("float") | Some("double") | Some("real") => "DOUBLE PRECISION",
         None => "TEXT",
         Some(_other) => "TEXT",
+    }
+}
+
+/// Canonicalize a PostgreSQL `information_schema.columns.data_type` value into
+/// the type space [`postgres_type`] returns, so a column read from a live
+/// database compares directly against the type this adapter would emit for
+/// an OGAR attribute.
+///
+/// The character types (`character varying`, `character`, `text`) all map to
+/// `TEXT`: the IR carries no length, so this adapter emits `TEXT` for every
+/// string type, and a length limit is a separate column
+/// (`character_maximum_length`), not a type difference. The timestamp and
+/// time-zone spellings map to the adapter's `TIMESTAMP`. Any other type —
+/// `jsonb`, `bytea`, `timestamp with time zone`, … — is returned upper-cased
+/// as itself, so it never silently equals a type the adapter emits and a
+/// comparison reports it.
+///
+/// ```
+/// use ogar_adapter_postgres_ddl::{canonical_pg_data_type, postgres_type};
+/// assert_eq!(canonical_pg_data_type("double precision"), postgres_type(Some("float")));
+/// assert_eq!(canonical_pg_data_type("character varying"), postgres_type(Some("char")));
+/// assert_eq!(
+///     canonical_pg_data_type("timestamp without time zone"),
+///     postgres_type(Some("datetime"))
+/// );
+/// assert_eq!(canonical_pg_data_type("jsonb"), "JSONB");
+/// ```
+#[must_use]
+pub fn canonical_pg_data_type(data_type: &str) -> String {
+    match data_type.trim().to_ascii_lowercase().as_str() {
+        "character varying" | "varchar" | "character" | "char" | "bpchar" | "text" => {
+            "TEXT".to_string()
+        }
+        "integer" | "int" | "int4" => "INTEGER".to_string(),
+        "bigint" | "int8" => "BIGINT".to_string(),
+        "boolean" | "bool" => "BOOLEAN".to_string(),
+        "timestamp without time zone" | "timestamp" => "TIMESTAMP".to_string(),
+        "date" => "DATE".to_string(),
+        "numeric" | "decimal" => "NUMERIC".to_string(),
+        "double precision" | "float8" => "DOUBLE PRECISION".to_string(),
+        other => other.to_ascii_uppercase(),
     }
 }
 
@@ -300,6 +342,37 @@ mod tests {
         }
         assert_eq!(postgres_type(Some("float")), "DOUBLE PRECISION");
         assert_eq!(postgres_type(Some("many2one")), "TEXT");
+    }
+
+    #[test]
+    fn canonical_pg_data_type_meets_postgres_type_and_keeps_the_rest_distinct() {
+        // Each information_schema spelling lands on the type the adapter
+        // emits for the matching OGAR name.
+        for (pg, ogar) in [
+            ("character varying", "char"),
+            ("text", "text"),
+            ("integer", "integer"),
+            ("bigint", "bigint"),
+            ("boolean", "boolean"),
+            ("timestamp without time zone", "datetime"),
+            ("date", "date"),
+            ("numeric", "monetary"),
+            ("double precision", "float"),
+        ] {
+            assert_eq!(
+                canonical_pg_data_type(pg),
+                postgres_type(Some(ogar)),
+                "{pg}"
+            );
+        }
+        // Types the adapter never emits stay distinct from every emitted type,
+        // including the TEXT fallback — otherwise a jsonb column would compare
+        // equal to a lifted string and hide the drift.
+        for pg in ["jsonb", "bytea", "timestamp with time zone", "smallint"] {
+            let c = canonical_pg_data_type(pg);
+            assert_eq!(c, pg.to_ascii_uppercase());
+            assert_ne!(c, "TEXT", "{pg}");
+        }
     }
 
     #[test]
