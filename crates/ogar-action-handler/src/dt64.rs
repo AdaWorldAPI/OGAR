@@ -51,6 +51,7 @@
 //! | `kausal: External` | `when: None` |
 //! | `kausal: StateGuard` over a field of the class with decimal-literal values | `when: Some(Guard)`, an `Or` of `eq_u32` lanes under `Logic::Kleene` |
 //! | `kausal: Depends` over fields of the class | `on` (the positions whose change triggers it) |
+//! | `kausal: Constrains` / `Onchange` over fields of the class | `on`, `when: None` (owner decision 2026-12-15, EXO-635): a validation or form reaction is triggered by a change of its fields like a recompute; a validation's raise is handled at the gate (`commit_via`) |
 //! | `reads` | `reads`: each name must be a field label of the class |
 //! | `params`, `results` | not in the binding: the call's parameter list stays with the declaration, carried on [`Registered`] (see [Call parameters](#call-parameters)) |
 //! | `writes`, `calls`, `raises` | not in the binding, see [Effects](#effects) |
@@ -195,6 +196,10 @@ pub enum FieldRole {
     GuardField,
     /// A path of a `KausalSpec::Depends`.
     DependsPath,
+    /// A path of a `KausalSpec::Constrains` (an `@api.constrains` trigger).
+    ConstrainsPath,
+    /// A path of a `KausalSpec::Onchange` (an `@api.onchange` trigger).
+    OnchangePath,
 }
 
 /// Why one `ActionDef` was not converted. Every arm is a named reason; a def
@@ -550,6 +555,21 @@ fn variant_name(k: &KausalSpec) -> &'static str {
     }
 }
 
+/// The ON positions of a field-triggered `kausal`: every path must be a field
+/// of the class, refused under `role` otherwise.
+fn trigger_on(
+    def: &ActionDef,
+    fields: &[FieldRef],
+    paths: &[String],
+    role: FieldRole,
+) -> Result<WideFieldMask, ConvertRefusal> {
+    let mut on = WideFieldMask::EMPTY;
+    for path in paths {
+        on = on.with(guard_field_at(def, fields, path, role)?);
+    }
+    Ok(on)
+}
+
 /// `(ON, WHEN)` from a def's `kausal`. `None` is an unconditional method.
 fn when_and_on(
     def: &ActionDef,
@@ -564,13 +584,21 @@ fn when_and_on(
     };
     match kausal {
         None | Some(KausalSpec::External) => Ok((WideFieldMask::EMPTY, None)),
-        Some(KausalSpec::Depends { paths }) => {
-            let mut on = WideFieldMask::EMPTY;
-            for path in paths {
-                on = on.with(guard_field_at(def, fields, path, FieldRole::DependsPath)?);
-            }
-            Ok((on, None))
-        }
+        Some(KausalSpec::Depends { paths }) => Ok((
+            trigger_on(def, fields, paths, FieldRole::DependsPath)?,
+            None,
+        )),
+        // Field-triggered like `Depends` (EXO-635): the trigger fields are ON,
+        // there is no WHEN. The binding does not say which decorator it came
+        // from; `Registered::effect` and the def keep that.
+        Some(KausalSpec::Constrains { paths }) => Ok((
+            trigger_on(def, fields, paths, FieldRole::ConstrainsPath)?,
+            None,
+        )),
+        Some(KausalSpec::Onchange { paths }) => Ok((
+            trigger_on(def, fields, paths, FieldRole::OnchangePath)?,
+            None,
+        )),
         Some(KausalSpec::StateGuard {
             guard_field,
             guard_values,
