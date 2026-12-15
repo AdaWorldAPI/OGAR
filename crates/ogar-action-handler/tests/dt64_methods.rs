@@ -1039,8 +1039,52 @@ fn a_numeric_state_guard_becomes_a_set_expr_over_the_fields_lane() {
     );
 }
 
+/// `@api.constrains` and `@api.onchange` are field triggers (EXO-635): their
+/// paths become ON, exactly as `Depends` over the same paths, with no WHEN. A
+/// path the class lacks is refused under the decorator's own role.
+#[test]
+fn constrains_and_onchange_bind_their_fields_as_on() {
+    let view = textline_view();
+    let bind = |k| {
+        let mut d = def("x");
+        d.kausal = Some(k);
+        method_of(&d, MethodId(0), &view)
+    };
+    let paths = || vec!["text".to_string(), "width".to_string()];
+    let depends = bind(KausalSpec::Depends { paths: paths() }).expect("depends binds");
+    for k in [
+        KausalSpec::Constrains { paths: paths() },
+        KausalSpec::Onchange { paths: paths() },
+    ] {
+        let m = bind(k).expect("a field trigger binds");
+        assert_eq!(m.on, depends.on);
+        assert!(m.on.has(1) && m.on.has(2) && !m.on.has(0));
+        assert!(m.when.is_none());
+    }
+    assert_eq!(
+        bind(KausalSpec::Constrains {
+            paths: vec!["missing".into()]
+        }),
+        Err(ConvertRefusal::UnknownField {
+            role: FieldRole::ConstrainsPath,
+            name: "missing".into()
+        })
+    );
+    assert_eq!(
+        bind(KausalSpec::Onchange {
+            paths: vec!["missing".into()]
+        }),
+        Err(ConvertRefusal::UnknownField {
+            role: FieldRole::OnchangePath,
+            name: "missing".into()
+        })
+    );
+}
+
 /// What a `SetExpr` equality cannot state is refused as `UnportedGuard`, never
-/// approximated: a string state, an empty set, and every non-guard kausal.
+/// approximated: a string state, an empty set, a lifecycle event and a context
+/// key. (`Constrains` and `Onchange` are field triggers since EXO-635; see
+/// `constrains_and_onchange_bind_their_fields_as_on`.)
 #[test]
 fn a_guard_that_set_expr_cannot_state_is_refused_not_approximated() {
     let view = textline_view();
@@ -1062,12 +1106,6 @@ fn a_guard_that_set_expr_cannot_state_is_refused_not_approximated() {
     })));
     assert!(unported(kausal(KausalSpec::LifecycleTrigger {
         event: "before_save".into()
-    })));
-    assert!(unported(kausal(KausalSpec::Constrains {
-        paths: vec!["text".into()]
-    })));
-    assert!(unported(kausal(KausalSpec::Onchange {
-        paths: vec!["text".into()]
     })));
     assert!(unported(kausal(KausalSpec::ContextDepends {
         keys: vec!["lang".into()]
