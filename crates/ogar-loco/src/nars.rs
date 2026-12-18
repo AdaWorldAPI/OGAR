@@ -1,5 +1,14 @@
-//! The 34 NARS reasoning recipes as a loco vocabulary — and the column that
+//! The 34 NARS reasoning recipes' byte range in loco — and the column that
 //! says **which calls are masking ops**.
+//!
+//! This module is NOT a [`Vocabulary`](crate::Vocabulary). The one vocabulary
+//! for these bytes is lance-graph's `lance_graph_ogar::recipe_vocab::RecipeVocabulary`
+//! (operator ruling 2026-12-18: a recipe takes **one** operand, the focus to
+//! think over, resolved against a prefix-scoped attention codebook). A second
+//! `impl Vocabulary` here gave Datapath recipes two operands and disagreed
+//! with it on the same 34 bytes; it was removed. What stays is what this
+//! crate can derive from the catalogue: the byte range, the byte ↔ id map and
+//! the execution tier.
 //!
 //! # The mapping was already data
 //!
@@ -39,35 +48,14 @@
 //! node's **classid**, so every dialect starts its own bytes at the floor.
 //! That is what the registry is for.
 //!
-//! # What is DERIVED and what is POLICY
+//! # What is derived here
 //!
-//! Derived (read from the catalogue, never chosen here): the code, the name,
-//! the bucket, the substrate string, the id→byte mapping.
-//!
-//! **Policy (chosen here, and re-pinnable):** the stack arities below. The
-//! catalogue records what realizes a tactic, not how many operands its call
-//! pops, so the arities are a stated default per bucket rather than a
-//! measurement — say so rather than let a future session inherit them as
-//! fact. Each is the narrowest shape its bucket implies:
-//!
-//! - `Datapath` → **2**: the VSA/mask primitives here are binary at their
-//!   core (`bind(A,B)`, bundle-of-two, a cosine sweep of query against
-//!   corpus). A ternary form like `ARE`'s `A⊗B⊗B` composes two binds.
-//! - `Gate` → **1**: a marker reads one thing and answers.
-//! - `Control` → **1**: an orchestration call takes the subject it
-//!   orchestrates.
-//!
-//! # The seam this does NOT close
-//!
-//! `body_refs` is **0 for every recipe**, including Control. A Control recipe
-//! genuinely orchestrates a body, so it wants a body reference — but the
-//! engine's control band is `0x01..=0x1F` and these bytes sit above
-//! `DOMAIN_FLOOR`, so a body reference here would branch through a path
-//! nothing has executed. Declaring `0` keeps the catalogue honest about what
-//! runs today; the orchestration seam lands with its own falsifier, not as an
-//! unexercised field.
+//! Read from the catalogue, never chosen here: the code, the name, the
+//! bucket, the substrate string, the id→byte mapping. Stack arity, body
+//! references and the operand codebook are the vocabulary's answers and live
+//! with `RecipeVocabulary`.
 
-use crate::{DOMAIN_FLOOR, FnIndex, Vocabulary};
+use crate::{DOMAIN_FLOOR, FnIndex};
 use lance_graph_contract::recipes::{Bucket, RECIPES, Recipe};
 
 /// First byte this vocabulary owns — [`DOMAIN_FLOOR`].
@@ -122,50 +110,4 @@ pub fn byte_of_id(id: u8) -> Option<FnIndex> {
     (1..=NARS_COUNT)
         .contains(&id)
         .then(|| FnIndex(NARS_BASE + id - 1))
-}
-
-/// The 34 recipes as a plug-in vocabulary.
-///
-/// Below [`DOMAIN_FLOOR`] it is transparent — the shared core answers, as the
-/// conformance rule requires. Above it, every byte's shape comes from its
-/// recipe's bucket.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct NarsVocabulary;
-
-impl Vocabulary for NarsVocabulary {
-    /// Two operands for a [`Bucket::Datapath`] byte, one for [`Bucket::Gate`]
-    /// and [`Bucket::Control`].
-    ///
-    /// POLICY, not a measurement — see the module doc. The catalogue records
-    /// each recipe's bucket, not its arity, so these numbers are this
-    /// vocabulary's reading of the bucket rather than a fact it carries.
-    fn domain_stack_arity(&self, f: FnIndex) -> Option<u8> {
-        tier_of(f).map(|b| match b {
-            Bucket::Datapath => 2,
-            Bucket::Gate | Bucket::Control => 1,
-        })
-    }
-
-    /// Zero for every recipe, [`Bucket::Control`] included.
-    ///
-    /// See "the seam this does NOT close" in the module doc: a body reference
-    /// here would branch through a path nothing has executed.
-    fn domain_body_refs(&self, _f: FnIndex) -> u8 {
-        0
-    }
-
-    /// Every tier answers with something — `Datapath` a mask, `Gate` a
-    /// marker, `Control` a verdict — so all three push.
-    ///
-    /// Declared rather than left unknown so bodies using these bytes are
-    /// statement-segmentable instead of refused.
-    fn domain_pushes_result(&self, f: FnIndex) -> Option<bool> {
-        tier_of(f).map(|_| true)
-    }
-
-    /// The recipe's own `code` from the shared catalogue, so a legend renders
-    /// the canonical name rather than a byte this crate invented.
-    fn domain_name(&self, f: FnIndex) -> Option<&'static str> {
-        recipe_at(f).map(|r| r.code)
-    }
 }
