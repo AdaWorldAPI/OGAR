@@ -178,6 +178,7 @@ use ogar_vocab::{
     project_watcher,
     project_wiki_page,
     project_work_item,
+    proprioception,
     recoder,
     rom_image,
     sap_polyfill,
@@ -352,6 +353,8 @@ fn all_canonical_classes() -> Vec<(&'static str, Class)> {
         ("chess_position", chess_position()),
         ("chess_move", chess_move()),
         ("chess_piece", chess_piece()),
+        // ── 0x19XX — Proprioception ──
+        ("proprioception", proprioception()),
         // ── 0xC6XX — MMIO hardware-platform (C64 = founding tenant) ──
         ("mmio_chip", mmio_chip()),
         ("mmio_register", mmio_register()),
@@ -747,6 +750,22 @@ mod tests {
         assert_eq!(fields[0].predicate_iri, "icd_code");
         assert_eq!(fields[10].predicate_iri, "patient");
         assert_eq!(fields[11].predicate_iri, "encounter");
+    }
+
+    /// The proprioception class projects exactly the axes of the contract's
+    /// state vector, so field position `n` is vector index `n`.
+    #[test]
+    fn proprioception_projects_the_contract_axes_in_vector_order() {
+        let v = OgarClassView::new();
+        let projected: Vec<&str> = v
+            .fields(ogar_vocab::class_ids::PROPRIOCEPTION)
+            .iter()
+            .map(|f| f.predicate_iri.as_str())
+            .collect();
+        assert_eq!(
+            projected,
+            lance_graph_contract::proprioception::AXIS_LABELS.to_vec()
+        );
     }
 
     /// `Class::field_basis` is the vocabulary-side spelling of the order the

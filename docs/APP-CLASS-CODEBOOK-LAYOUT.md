@@ -55,7 +55,8 @@ classid : u32  =  [ hi u16 : in-codebook class ]  [ lo u16 : APP / codebook name
   concept byte `CC`, exactly as the codebook encodes today. Within the
   core codebook (`lo = 0x0000`) the domain bytes are the canonical map
   (`0x01` project, `0x02` commerce, `0x04` weather, `0x05` crm, `0x07` osint,
-  `0x08` ocr, `0x09` health, `0x0A` anatomy, `0x0B` auth, `0x0C` automation). Within an
+  `0x08` ocr, `0x09` health, `0x0A` anatomy, `0x0B` auth, `0x0C` automation,
+  `0x18` chess, `0x19` proprioception). Within an
   app-private codebook the app owns its own `DD|CC` layout.
 
   **The domain byte carries ALTITUDE** (operator, 2026-08-18 — *"Java is an
