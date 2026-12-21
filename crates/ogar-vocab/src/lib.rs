@@ -1266,7 +1266,8 @@ impl Class {
 ///   0x17XX  reserved: Blocks  (visual block-programming vocabulary; consumed
 ///                              by blockly-rs / scratch-rs)
 ///   0x18XX  Chess             (game / position / move / piece; Morpheus Chess Studio)
-///   0x19XX–0xEFXX see the domain table; unassigned slots stay free
+///   0x19XX  Proprioception    (an agent's sense of its own state; one kind)
+///   0x1AXX–0xEFXX see the domain table; unassigned slots stay free
 ///   0xF0XX–0xFEXX  reserved: never minted here (owner, 2026-12-05: the left
 ///           half 0xF000..=0xFFFF is reserved; pinned by
 ///           `no_codebook_row_lands_in_the_reserved_left_range`)
@@ -1627,6 +1628,13 @@ const CODEBOOK: &[(&str, u16)] = &[
     ("chess_position", 0x1802),
     ("chess_move", 0x1803),
     ("chess_piece", 0x1804),
+    // ── 0x19XX — Proprioception domain ──
+    // One container KIND, per the 0x08XX OCR precedent: an agent's reading of
+    // its own state on the axes lance-graph's `proprioception` contract
+    // already names. State names, anchors and expressions are content of the
+    // consumer that plugs in, never concept slots; whoever is observed is
+    // never part of the key. The domain root 0x1900 carries no row.
+    ("proprioception", 0x1901),
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Container KINDS only, per the 0x08XX OCR precedent: the concrete
     // VIC-II/SID/CIA registers and the 6502 mnemonics are CONTENT rows
@@ -1865,6 +1873,12 @@ pub enum ConceptDomain {
     /// distinct from the behaviour that executes it. Chess behaviour is not
     /// minted here: the consumer hot-plugs it.
     Chess,
+    /// `0x19XX` — **Proprioception**: an agent's sense of its own state, read
+    /// on neutral axes. The class name is agnostic on purpose: which agent
+    /// plugs in, what it calls its states and how it shows them belong to the
+    /// consumer. Not Health (`0x09XX`): a reading of the agent itself is not
+    /// a finding about a person.
+    Proprioception,
     /// `0xC6XX` — **MMIO hardware platform**: memory-mapped hardware as
     /// addressable ontology — chip, register, ROM image, memory map. The
     /// slot number is deliberate: **C6, one hex digit short of the C64**
@@ -1985,7 +1999,7 @@ pub enum ConceptDomain {
     /// it up.
     Form,
     /// Any high-byte slot not yet assigned a domain (`0x06XX`,
-    /// `0x10XX`–`0x16XX`, `0x19XX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
+    /// `0x10XX`–`0x16XX`, `0x1AXX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
     /// `0xC5XX`, `0xC7XX`+).
     Unassigned,
 }
@@ -2029,6 +2043,7 @@ pub fn canonical_concept_domain(id: u16) -> ConceptDomain {
         0x0F => ConceptDomain::Geo,
         0x17 => ConceptDomain::Blocks,
         0x18 => ConceptDomain::Chess,
+        0x19 => ConceptDomain::Proprioception,
         0x90 => ConceptDomain::Reference,
         0x91 => ConceptDomain::Disease,
         0x92 => ConceptDomain::Phenomenology,
@@ -2644,6 +2659,12 @@ pub mod class_ids {
     /// change of square; the square it stands on is occupancy, not identity.
     pub const CHESS_PIECE: u16 = 0x1804;
 
+    // ── 0x19XX — Proprioception domain ──
+
+    /// `proprioception` (`0x1901`) — one reading of an agent's own state on
+    /// the eleven neutral axes.
+    pub const PROPRIOCEPTION: u16 = 0x1901;
+
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Kind slots only (the 0x08XX rule): concrete registers and opcodes
     // are content rows, never concept slots.
@@ -2805,6 +2826,8 @@ pub mod class_ids {
         ("chess_position", CHESS_POSITION),
         ("chess_move", CHESS_MOVE),
         ("chess_piece", CHESS_PIECE),
+        // 0x19XX — Proprioception
+        ("proprioception", PROPRIOCEPTION),
         // 0xC6XX — MMIO hardware platform
         ("mmio_chip", MMIO_CHIP),
         ("mmio_register", MMIO_REGISTER),
@@ -3770,6 +3793,8 @@ pub fn all_promoted_classes() -> Vec<Class> {
         chess_position(),
         chess_move(),
         chess_piece(),
+        // 0x19XX — Proprioception, in class_ids::ALL order.
+        proprioception(),
         // 0xC6XX — MMIO hardware platform, in class_ids::ALL order.
         mmio_chip(),
         mmio_register(),
@@ -5695,6 +5720,44 @@ pub fn chess_piece() -> Class {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// 0x19XX — Proprioception builder.
+// ─────────────────────────────────────────────────────────────────────
+
+/// `proprioception` (`0x1901`) — one reading of an agent's own state.
+///
+/// The field basis is the eleven axes of lance-graph's
+/// `lance_graph_contract::proprioception::AXIS_LABELS`, in that order: seven
+/// core axes, then four drive axes. Positions are append-only. A field mask
+/// over them says which axes were sensed, never what the reading means.
+#[must_use]
+pub fn proprioception() -> Class {
+    let mut c = Class::new("Proprioception");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("proprioception".to_string());
+    c.attributes = [
+        "warmth",
+        "clarity",
+        "depth",
+        "safety",
+        "vitality",
+        "insight",
+        "contact",
+        "tension",
+        "novelty",
+        "wonder",
+        "attunement",
+    ]
+    .into_iter()
+    .map(|axis| {
+        let mut attribute = Attribute::new(axis);
+        attribute.type_name = Some("decimal".to_string());
+        attribute
+    })
+    .collect();
+    c
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // 0xC6XX — MMIO hardware-platform builders (C64 = founding tenant).
 // Kind-level containers only: registers/opcodes are content rows.
 // ─────────────────────────────────────────────────────────────────────
@@ -6781,7 +6844,15 @@ mod tests {
         assert_eq!(canonical_concept_domain(0x17FF), ConceptDomain::Blocks);
         assert_eq!(canonical_concept_domain(0x1800), ConceptDomain::Chess);
         assert_eq!(canonical_concept_domain(0x18FF), ConceptDomain::Chess);
-        assert_eq!(canonical_concept_domain(0x1900), ConceptDomain::Unassigned);
+        assert_eq!(
+            canonical_concept_domain(0x1900),
+            ConceptDomain::Proprioception
+        );
+        assert_eq!(
+            canonical_concept_domain(0x19FF),
+            ConceptDomain::Proprioception
+        );
+        assert_eq!(canonical_concept_domain(0x1A00), ConceptDomain::Unassigned);
         // ── The C-band (operator ruling 2026-08-18): strata ABOVE the Rust
         // substrate. All three reserved-empty; the magnitude is the point —
         // a higher slot means a higher layer, not a later mint.
@@ -6816,7 +6887,7 @@ mod tests {
         // Pinned so a transposition anywhere in the chain fails here first.
         assert_eq!(canonical_concept_domain(0x0C01), ConceptDomain::Automation);
         assert_eq!(canonical_concept_domain(0xC001), ConceptDomain::JavaRuntime);
-        // Trailing unassigned tail (0x19+, minus the C-band above).
+        // Trailing unassigned tail (0x1A+, minus the C-band above).
         assert_eq!(canonical_concept_domain(0xFFFF), ConceptDomain::Unassigned);
     }
 
