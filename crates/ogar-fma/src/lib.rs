@@ -30,6 +30,11 @@
 //! `joint` `0x0A04`). A [`FmaPartition::Bone`] result defers to the skeleton
 //! crate for the spatial address; here it carries only the concept routing.
 //!
+//! # Facial muscles
+//!
+//! [`face`] links the 52 blendshape channels of a face landmarker to the
+//! muscles behind them, by FMA id.
+//!
 //! # Honesty fence (inherited from `ogar-fma-skeleton`)
 //!
 //! FMA numeric ids are filled **only where a canonical, stable FMA id is
@@ -54,6 +59,8 @@
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
+
+pub mod face;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
