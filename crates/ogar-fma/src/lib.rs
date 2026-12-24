@@ -61,6 +61,7 @@
 #![forbid(unsafe_code)]
 
 pub mod face;
+pub mod myth_face;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
