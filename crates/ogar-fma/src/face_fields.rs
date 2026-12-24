@@ -1,4 +1,4 @@
-//! What the muscles of `myth_face` (`0x1A01`) are: their FMA numbers.
+//! What the muscles of `face` (`0x0A05`) are: their FMA numbers.
 //!
 //! The class names its muscles and fixes their positions; the anatomy behind
 //! each name is here. [`crate::face`] answers another question (which muscles
@@ -6,7 +6,7 @@
 //! the eyeball and the jaw, and that has no row for the six muscles no channel
 //! shows.
 
-/// The side of the face a `myth_face` row is about: the person's own.
+/// The side of the face a `face` row is about: the person's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
     /// The person's right.
@@ -15,7 +15,7 @@ pub enum Side {
     Left,
 }
 
-/// FMA numbers of the right-sided muscles, in the field order of `myth_face`.
+/// FMA numbers of the right-sided muscles, in the field order of `face`.
 /// The left one has the next number.
 const RIGHT: [u32; 23] = [
     46759, // frontalis
@@ -46,11 +46,11 @@ const RIGHT: [u32; 23] = [
 /// Orbicularis oris, the field after them. It has no side.
 const ORBICULARIS_ORIS: u32 = 46841;
 
-/// The FMA number of the muscle at this field position of a `myth_face` row;
+/// The FMA number of the muscle at this field position of a `face` row;
 /// `None` where the field is no muscle.
 ///
 /// ```
-/// use ogar_fma::myth_face::{Side, fma_id};
+/// use ogar_fma::face_fields::{Side, fma_id};
 /// assert_eq!(fma_id(10, Side::Left), Some(46813)); // left zygomaticus major
 /// assert_eq!(fma_id(24, Side::Left), None); // skin
 /// ```
@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn muscles_have_a_number_and_skin_has_none() {
         let mut seen = std::collections::HashSet::new();
-        for (position, field) in ogar_vocab::myth_face().attributes.iter().enumerate() {
+        for (position, field) in ogar_vocab::face().attributes.iter().enumerate() {
             let is_skin = ["_out", "_up", "_front"]
                 .iter()
                 .any(|axis| field.name.ends_with(axis));
@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn only_the_six_muscles_without_a_channel_are_missing_from_the_channel_table() {
-        let missing: Vec<String> = ogar_vocab::myth_face()
+        let missing: Vec<String> = ogar_vocab::face()
             .attributes
             .into_iter()
             .enumerate()

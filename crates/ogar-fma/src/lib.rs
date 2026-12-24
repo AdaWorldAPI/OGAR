@@ -33,7 +33,8 @@
 //! # Facial muscles
 //!
 //! [`face`] links the 52 blendshape channels of a face landmarker to the
-//! muscles behind them, by FMA id.
+//! muscles behind them, by FMA id. [`face_fields`] gives the FMA id of each
+//! muscle field of the `face` class (`0x0A05`).
 //!
 //! # Honesty fence (inherited from `ogar-fma-skeleton`)
 //!
@@ -61,7 +62,7 @@
 #![forbid(unsafe_code)]
 
 pub mod face;
-pub mod myth_face;
+pub mod face_fields;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
