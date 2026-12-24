@@ -23,6 +23,9 @@
 //!
 //! - **No muscle:** `_neutral` (0) is no movement. The sources disagree about
 //!   `mouthLeft` (33), `mouthRight` (39) and `mouthShrugUpper` (43).
+//! - **Disputed:** some lists let platysma take part in `mouthStretch` (46, 47),
+//!   others give that to risorius alone and platysma to tightening the neck. It
+//!   keeps its row and has no channel.
 //! - **One source only:** `cheekPuff` (6), `mouthClose` (27) and the jaw going
 //!   forward or sideways (23, 24, 26). For sideways it names no side, so both
 //!   sides take part.
@@ -147,7 +150,6 @@ const CONTRACT: [u64; CHANNELS] = {
     const BROW_DOWN: &[u32] = &[46796, 46799, 55610];
     const LOOK_DOWN: &[u32] = &[49046, 49052];
     const LOOK_UP: &[u32] = &[49044, 49050];
-    const STRETCH: &[u32] = &[46839, 45739];
     const JAW_ASIDE: u64 = rows(Both, &[49016, 49012, 49007]);
     [
         0,                                         // _neutral
@@ -196,8 +198,8 @@ const CONTRACT: [u64; CHANNELS] = {
         0,                                         // mouthShrugUpper
         rows(Left, &[46812]),                      // mouthSmileLeft
         rows(Right, &[46812]),                     // mouthSmileRight
-        rows(Left, STRETCH),                       // mouthStretchLeft
-        rows(Right, STRETCH),                      // mouthStretchRight
+        rows(Left, &[46839]),                      // mouthStretchLeft
+        rows(Right, &[46839]),                     // mouthStretchRight
         rows(Left, &[46806]),                      // mouthUpperUpLeft
         rows(Right, &[46806]),                     // mouthUpperUpRight
         rows(Left, &[46803]),                      // noseSneerLeft
@@ -255,6 +257,7 @@ mod tests {
         assert_eq!(ids(1), [46797, 46800, 55611]);
         assert_eq!(ids(3), [46759, 46760]);
         assert_eq!(ids(32), [46841]);
+        assert_eq!(ids(46), [46840]); // left risorius, without platysma
         // Turning both eyes left: the left one out, the right one in.
         assert_eq!((ids(15), ids(14)), (vec![49055], vec![49056]));
     }
@@ -278,8 +281,12 @@ mod tests {
     }
 
     #[test]
-    fn every_muscle_has_a_channel_and_four_channels_have_no_muscle() {
-        assert!(all().all(|m| channels(m) != 0));
+    fn only_platysma_has_no_channel_and_four_channels_have_no_muscle() {
+        let still: Vec<_> = all()
+            .filter(|&m| channels(m) == 0)
+            .map(Muscle::fma_id)
+            .collect();
+        assert_eq!(still, [45739, 45740]);
         let without: Vec<_> = (0..CHANNELS).filter(|&c| muscles(1 << c) == 0).collect();
         assert_eq!(without, [0, 33, 39, 43]);
     }
