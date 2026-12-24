@@ -132,6 +132,7 @@ use ogar_vocab::{
     medication,
     mmio_chip,
     mmio_register,
+    myth_face,
     network_layer,
     ocr_renderer,
     osm_changeset,
@@ -355,6 +356,8 @@ fn all_canonical_classes() -> Vec<(&'static str, Class)> {
         ("chess_piece", chess_piece()),
         // ── 0x19XX — Proprioception ──
         ("proprioception", proprioception()),
+        // ── 0x1AXX — Myth ──
+        ("myth_face", myth_face()),
         // ── 0xC6XX — MMIO hardware-platform (C64 = founding tenant) ──
         ("mmio_chip", mmio_chip()),
         ("mmio_register", mmio_register()),
