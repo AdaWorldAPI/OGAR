@@ -1245,7 +1245,7 @@ impl Class {
 ///   0x07XX  reserved: OSINT
 ///   0x08XX  OCR               (container kinds: unicharset/recoder/charset)
 ///   0x09XX  Health            (clinical / patient / care; 7 OGIT entities + 5 harvest-derived mints)
-///   0x0AXX  Anatomy           (FMA reference ontology; bones/skeleton)
+///   0x0AXX  Anatomy           (FMA reference ontology; bones/skeleton/face)
 ///   0x0BXX  Auth              (IAM; the AuthStore class family)
 ///   0x0CXX  Automation        (HIRO IT-automation: MARS CMDB + actuators)
 ///   0x0DXX  HR                (employment / org / contracts)
@@ -1267,8 +1267,9 @@ impl Class {
 ///                              by blockly-rs / scratch-rs)
 ///   0x18XX  Chess             (game / position / move / piece; Morpheus Chess Studio)
 ///   0x19XX  Proprioception    (an agent's sense of its own state; one kind)
-///   0x1AXX  Myth              (the myth engine's own classes; face = 0x1A01)
-///   0x1BXX–0xEFXX see the domain table; unassigned slots stay free
+///   0x1AXX–0xEFXX see the domain table; unassigned slots stay free
+///           (0x1A01 named a face for a few hours on 2026-12-24, in a domain made
+///           for one app; the face is 0x0A05. Do not mint 0x1A01 again.)
 ///   0xF0XX–0xFEXX  reserved: never minted here (owner, 2026-12-05: the left
 ///           half 0xF000..=0xFFFF is reserved; pinned by
 ///           `no_codebook_row_lands_in_the_reserved_left_range`)
@@ -1507,6 +1508,11 @@ const CODEBOOK: &[(&str, u16)] = &[
     ("skeleton", 0x0A02),
     ("bone", 0x0A03),
     ("joint", 0x0A04),
+    // One side of a face: muscle contraction and where the skin is. What a
+    // muscle IS (its FMA number) is resolved by `ogar-fma`; what it DOES to
+    // the skin is behaviour at `0x0A05 :: 0xF###`, registered in DT64 and
+    // never minted here. Whose face it is, is never part of the key.
+    ("face", 0x0A05),
     // ── 0x0BXX — Auth domain (IAM; provider-agnostic — the AuthStore class family) ──
     // Per `docs/CLASSID-RBAC-KEYSTONE-SPEC.md` §7 + `APP-CLASS-CODEBOOK-LAYOUT.md`
     // §2: auth is a CORE domain of its own (`0x0B`), cross-app and
@@ -1636,12 +1642,6 @@ const CODEBOOK: &[(&str, u16)] = &[
     // consumer that plugs in, never concept slots; whoever is observed is
     // never part of the key. The domain root 0x1900 carries no row.
     ("proprioception", 0x1901),
-    // ── 0x1AXX — Myth domain (owner, 2026-12-24) ──
-    // The left side of `myth/face :: 0xF###`: what a face DOES. What a muscle
-    // IS stays Anatomy (0x0AXX); its FMA number is resolved by `ogar-fma`.
-    // Behaviour is never minted here: the consumer registers it in DT64. The
-    // domain root 0x1A00 carries no row.
-    ("myth_face", 0x1A01),
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Container KINDS only, per the 0x08XX OCR precedent: the concrete
     // VIC-II/SID/CIA registers and the 6502 mnemonics are CONTENT rows
@@ -1725,7 +1725,7 @@ pub enum ConceptDomain {
     /// `0x09XX` — Health (clinical / patient / care).
     Health,
     /// `0x0AXX` — Anatomy (FMA reference ontology; the public anatomical
-    /// structure frame — bones / skeleton / joints). Distinct from
+    /// structure frame — bones / skeleton / joints / face). Distinct from
     /// [`Health`](Self::Health): reference structure is public, a clinical
     /// finding *about* it is PHI. The clamped convergence-anchor frame for
     /// the splat-native imaging arc.
@@ -1886,12 +1886,6 @@ pub enum ConceptDomain {
     /// consumer. Not Health (`0x09XX`): a reading of the agent itself is not
     /// a finding about a person.
     Proprioception,
-    /// `0x1AXX` — **Myth**: classes of the myth engine, first its face. A
-    /// face here is a moving surface, not a person: whose face it is and what
-    /// it expresses are never part of the key. Not Anatomy (`0x0AXX`), which
-    /// is the public reference for what a muscle is; not Proprioception
-    /// (`0x19XX`), which is what an agent senses and not what it shows.
-    Myth,
     /// `0xC6XX` — **MMIO hardware platform**: memory-mapped hardware as
     /// addressable ontology — chip, register, ROM image, memory map. The
     /// slot number is deliberate: **C6, one hex digit short of the C64**
@@ -2012,7 +2006,7 @@ pub enum ConceptDomain {
     /// it up.
     Form,
     /// Any high-byte slot not yet assigned a domain (`0x06XX`,
-    /// `0x10XX`–`0x16XX`, `0x1BXX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
+    /// `0x10XX`–`0x16XX`, `0x1AXX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
     /// `0xC5XX`, `0xC7XX`+).
     Unassigned,
 }
@@ -2057,7 +2051,6 @@ pub fn canonical_concept_domain(id: u16) -> ConceptDomain {
         0x17 => ConceptDomain::Blocks,
         0x18 => ConceptDomain::Chess,
         0x19 => ConceptDomain::Proprioception,
-        0x1A => ConceptDomain::Myth,
         0x90 => ConceptDomain::Reference,
         0x91 => ConceptDomain::Disease,
         0x92 => ConceptDomain::Phenomenology,
@@ -2516,6 +2509,9 @@ pub mod class_ids {
     /// `joint` (`0x0A04`) — an articulation between bones (the skeletal
     /// graph's edges, when materialized).
     pub const JOINT: u16 = 0x0A04;
+    /// `face` (`0x0A05`) — one side of a face at one moment: how strongly its
+    /// muscles contract and where its skin is.
+    pub const FACE: u16 = 0x0A05;
 
     // ── 0x0BXX — Auth domain (IAM; the AuthStore class family) ──
 
@@ -2679,12 +2675,6 @@ pub mod class_ids {
     /// the eleven neutral axes.
     pub const PROPRIOCEPTION: u16 = 0x1901;
 
-    // ── 0x1AXX — Myth domain ──
-
-    /// `myth_face` (`0x1A01`) — one side of a face at one moment: how strongly
-    /// each muscle contracts and where each skin area has moved.
-    pub const MYTH_FACE: u16 = 0x1A01;
-
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Kind slots only (the 0x08XX rule): concrete registers and opcodes
     // are content rows, never concept slots.
@@ -2801,6 +2791,7 @@ pub mod class_ids {
         ("skeleton", SKELETON),
         ("bone", BONE),
         ("joint", JOINT),
+        ("face", FACE),
         // 0x0BXX — auth (AuthStore class family)
         ("auth_store", AUTH_STORE),
         ("auth_zitadel", AUTH_ZITADEL),
@@ -2848,8 +2839,6 @@ pub mod class_ids {
         ("chess_piece", CHESS_PIECE),
         // 0x19XX — Proprioception
         ("proprioception", PROPRIOCEPTION),
-        // 0x1AXX — Myth
-        ("myth_face", MYTH_FACE),
         // 0xC6XX — MMIO hardware platform
         ("mmio_chip", MMIO_CHIP),
         ("mmio_register", MMIO_REGISTER),
@@ -3768,6 +3757,7 @@ pub fn all_promoted_classes() -> Vec<Class> {
         skeleton(),
         bone(),
         joint(),
+        face(),
         // 0x0BXX — auth arm (the AuthStore class family, keystone §7),
         // in class_ids::ALL order.
         auth_store(),
@@ -3817,8 +3807,6 @@ pub fn all_promoted_classes() -> Vec<Class> {
         chess_piece(),
         // 0x19XX — Proprioception, in class_ids::ALL order.
         proprioception(),
-        // 0x1AXX — Myth, in class_ids::ALL order.
-        myth_face(),
         // 0xC6XX — MMIO hardware platform, in class_ids::ALL order.
         mmio_chip(),
         mmio_register(),
@@ -5462,6 +5450,86 @@ pub fn joint() -> Class {
     c
 }
 
+/// The `face` (`0x0A05`) — one side of a face at one moment.
+///
+/// A row is a side, so left and right are two rows of one basis and a
+/// behaviour is stated once for both. The field basis, append-only like every
+/// other:
+///
+/// ```text
+///  0..=23   24 muscles      contraction, 0 (slack) ..= 255 (full)
+/// 24..=59   12 skin areas   each out, up, front in micrometres
+/// ```
+///
+/// `out` points away from the midline, so mirrored movements have equal
+/// values. Orbicularis oris has no side and reads the same in both rows; the
+/// chin's row is its half.
+///
+/// A muscle field is a reading of effort, a skin field a reading of place:
+/// which muscle moves which area, how far and when is behaviour
+/// (`0x0A05 :: 0xF###`), registered in DT64 and not stated here. A muscle that
+/// nobody can see is absent there, never zero.
+#[must_use]
+pub fn face() -> Class {
+    const MUSCLES: [&str; 24] = [
+        "frontalis",
+        "corrugator_supercilii",
+        "procerus",
+        "depressor_supercilii",
+        "orbicularis_oculi_orbital",
+        "orbicularis_oculi_palpebral",
+        "nasalis",
+        "levator_labii_superioris_alaeque_nasi",
+        "levator_labii_superioris",
+        "zygomaticus_minor",
+        "zygomaticus_major",
+        "levator_anguli_oris",
+        "risorius",
+        "buccinator",
+        "depressor_anguli_oris",
+        "depressor_labii_inferioris",
+        "mentalis",
+        "platysma",
+        "depressor_septi_nasi",
+        "temporoparietalis",
+        "occipitalis",
+        "incisivus_labii_superioris",
+        "incisivus_labii_inferioris",
+        "orbicularis_oris",
+    ];
+    const SKIN_AREAS: [&str; 12] = [
+        "forehead_upper",
+        "forehead_lower",
+        "brow_inner",
+        "nostril",
+        "cheek_medial",
+        "cheek_lateral",
+        "upper_lip",
+        "mouth_corner",
+        "lower_lip",
+        "chin",
+        "jawline",
+        "neck_lower",
+    ];
+    let skin = SKIN_AREAS
+        .into_iter()
+        .flat_map(|area| ["out", "up", "front"].map(|axis| format!("{area}_{axis}")));
+    let mut c = Class::new("Face");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("face".to_string());
+    c.attributes = MUSCLES
+        .into_iter()
+        .map(str::to_string)
+        .chain(skin)
+        .map(|name| {
+            let mut attribute = Attribute::new(name);
+            attribute.type_name = Some("integer".to_string());
+            attribute
+        })
+        .collect();
+    c
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // 0x04XX — Weather / Atmosphere canonical builders.
 // Field/level/unit slot semantics live in the consumer ClassView manifest;
@@ -5778,90 +5846,6 @@ pub fn proprioception() -> Class {
         attribute
     })
     .collect();
-    c
-}
-
-// ─────────────────────────────────────────────────────────────────────
-// 0x1AXX — Myth builder.
-// ─────────────────────────────────────────────────────────────────────
-
-/// `myth_face` (`0x1A01`) — one side of a face at one moment.
-///
-/// A row is a side, so left and right are two rows of one basis and a
-/// behaviour is stated once for both. The field basis, append-only like every
-/// other:
-///
-/// ```text
-///  0..=23   24 muscles      contraction, 0 (slack) ..= 255 (full)
-/// 24..=59   12 skin areas   each out, up, front in micrometres
-/// ```
-///
-/// `out` points away from the midline, so mirrored movements have equal
-/// values. Orbicularis oris has no side and reads the same in both rows; the
-/// chin's row is its half.
-///
-/// A muscle field is a reading of effort, a skin field a reading of place:
-/// which muscle moves which area, how far and when is behaviour
-/// (`0x1A01 :: 0xF###`), registered in DT64 and not stated here. A muscle that
-/// nobody can see is absent there, never zero.
-#[must_use]
-pub fn myth_face() -> Class {
-    const MUSCLES: [&str; 24] = [
-        "frontalis",
-        "corrugator_supercilii",
-        "procerus",
-        "depressor_supercilii",
-        "orbicularis_oculi_orbital",
-        "orbicularis_oculi_palpebral",
-        "nasalis",
-        "levator_labii_superioris_alaeque_nasi",
-        "levator_labii_superioris",
-        "zygomaticus_minor",
-        "zygomaticus_major",
-        "levator_anguli_oris",
-        "risorius",
-        "buccinator",
-        "depressor_anguli_oris",
-        "depressor_labii_inferioris",
-        "mentalis",
-        "platysma",
-        "depressor_septi_nasi",
-        "temporoparietalis",
-        "occipitalis",
-        "incisivus_labii_superioris",
-        "incisivus_labii_inferioris",
-        "orbicularis_oris",
-    ];
-    const SKIN_AREAS: [&str; 12] = [
-        "forehead_upper",
-        "forehead_lower",
-        "brow_inner",
-        "nostril",
-        "cheek_medial",
-        "cheek_lateral",
-        "upper_lip",
-        "mouth_corner",
-        "lower_lip",
-        "chin",
-        "jawline",
-        "neck_lower",
-    ];
-    let skin = SKIN_AREAS
-        .into_iter()
-        .flat_map(|area| ["out", "up", "front"].map(|axis| format!("{area}_{axis}")));
-    let mut c = Class::new("MythFace");
-    c.language = Language::Unknown;
-    c.canonical_concept = Some("myth_face".to_string());
-    c.attributes = MUSCLES
-        .into_iter()
-        .map(str::to_string)
-        .chain(skin)
-        .map(|name| {
-            let mut attribute = Attribute::new(name);
-            attribute.type_name = Some("integer".to_string());
-            attribute
-        })
-        .collect();
     c
 }
 
@@ -6960,9 +6944,9 @@ mod tests {
             canonical_concept_domain(0x19FF),
             ConceptDomain::Proprioception
         );
-        assert_eq!(canonical_concept_domain(0x1A00), ConceptDomain::Myth);
-        assert_eq!(canonical_concept_domain(0x1AFF), ConceptDomain::Myth);
-        assert_eq!(canonical_concept_domain(0x1B00), ConceptDomain::Unassigned);
+        // An app is never a domain, and 0x1A01 is not minted again.
+        assert_eq!(canonical_concept_domain(0x1A01), ConceptDomain::Unassigned);
+        assert!(class_ids::ALL.iter().all(|(_, id)| id >> 8 != 0x1A));
         // ── The C-band (operator ruling 2026-08-18): strata ABOVE the Rust
         // substrate. All three reserved-empty; the magnitude is the point —
         // a higher slot means a higher layer, not a later mint.
@@ -6997,15 +6981,16 @@ mod tests {
         // Pinned so a transposition anywhere in the chain fails here first.
         assert_eq!(canonical_concept_domain(0x0C01), ConceptDomain::Automation);
         assert_eq!(canonical_concept_domain(0xC001), ConceptDomain::JavaRuntime);
-        // Trailing unassigned tail (0x1B+, minus the C-band above).
+        // Trailing unassigned tail (0x1A+, minus the C-band above).
         assert_eq!(canonical_concept_domain(0xFFFF), ConceptDomain::Unassigned);
     }
 
     /// Positions are what a registered behaviour addresses, so moving,
     /// renaming or dropping a field fails here.
     #[test]
-    fn myth_face_positions_are_pinned() {
-        let face = myth_face();
+    fn face_positions_are_pinned() {
+        let face = face();
+        assert_eq!(face.canonical_id(), Some(class_ids::FACE));
         assert_eq!(face.attributes.len(), 60);
         for (position, name) in [
             (0, "frontalis"),
@@ -7211,7 +7196,7 @@ mod tests {
         assert_eq!(concepts_in_domain(ConceptDomain::Crm).count(), 15);
         assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 13);
         assert_eq!(concepts_in_domain(ConceptDomain::ProjectMgmt).count(), 26);
-        assert_eq!(concepts_in_domain(ConceptDomain::Anatomy).count(), 4);
+        assert_eq!(concepts_in_domain(ConceptDomain::Anatomy).count(), 5);
         assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 11);
         assert_eq!(concepts_in_domain(ConceptDomain::Automation).count(), 9);
         // Every yielded Automation id really is in-domain (0x0CXX).
