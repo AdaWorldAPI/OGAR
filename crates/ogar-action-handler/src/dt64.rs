@@ -50,8 +50,8 @@
 //! | the arm | `id`: `MethodId(arm)`; one method per behaviour classid |
 //! | `kausal: External` | `when: None` |
 //! | `kausal: StateGuard` over a field of the class with decimal-literal values | `when: Some(Guard)`, an `Or` of `eq_u32` lanes under `Logic::Kleene` |
-//! | `kausal: Depends` over fields of the class | `on` (the positions whose change triggers it) |
-//! | `kausal: Constrains` / `Onchange` over fields of the class | `on`, `when: None` (owner decision 2026-12-15, EXO-635): a validation or form reaction is triggered by a change of its fields like a recompute; a validation's raise is handled at the gate (`commit_via`) |
+//! | `kausal: Depends` over fields of the class | not in the binding: WHEN, carried on [`Registered::after`] (see [ON and WHEN](#on-and-when)) |
+//! | `kausal: Constrains` / `Onchange` over fields of the class | as `Depends` (EXO-635): a validation or form reaction is triggered by a change of its fields like a recompute; a validation's raise is handled at the gate (`commit_via`) |
 //! | `reads` | `reads`: each name must be a field label of the class |
 //! | `params`, `results` | not in the binding: the call's parameter list stays with the declaration, carried on [`Registered`] (see [Call parameters](#call-parameters)) |
 //! | `writes`, `calls`, `raises` | not in the binding, see [Effects](#effects) |
@@ -63,6 +63,17 @@
 //! `ThreeValued` exactly when the guard is Kleene (else `TwoValued`), and
 //! `demand` is `Values` when the method reads a field or has a guard, else
 //! `MapOnly`.
+//!
+//! ## ON and WHEN
+//!
+//! ON is the location, the class in the left half of the classid. It is never
+//! the trigger; the trigger is always WHEN (owner, 2026-12-26, EXO-336). A
+//! binding's WHEN is a guard over values and has no word for "one of these
+//! fields changed", so that half of WHEN travels on the [`Registered`] row as
+//! [`Registered::after`]. `MethodBinding::on` is always empty here, and
+//! `methods_on` finds nothing: who looks for what a change calls intersects the
+//! change with `after`. A path that is no field of the class still refuses the
+//! def.
 //!
 //! ## Behaviour arms
 //!
@@ -274,6 +285,11 @@ pub struct Registered {
     pub arm: u16,
     /// The classid the method is registered under: `on :: arm`.
     pub behaviour: u32,
+    /// WHEN, as far as it is a change: the positions of the fields one of
+    /// which must have changed for the method to be called, in the field basis
+    /// of [`Registered::behaviour`]. Empty for a method that no field change
+    /// calls. A guard over values is the binding's `when`.
+    pub after: WideFieldMask,
     /// The capability name (`ActionDef::predicate`), the executor's key.
     pub capability: String,
     /// `ActionDef::identity`, which finds the def (its `writes`, `calls`,
@@ -573,23 +589,26 @@ fn variant_name(k: &KausalSpec) -> &'static str {
     }
 }
 
-/// The ON positions of a field-triggered `kausal`: every path must be a field
-/// of the class, refused under `role` otherwise.
-fn trigger_on(
+/// The positions of the fields that call a field-triggered `kausal` when one
+/// of them changes: every path must be a field of the class, refused under
+/// `role` otherwise.
+fn changed_fields(
     def: &ActionDef,
     fields: &[FieldRef],
     paths: &[String],
     role: FieldRole,
 ) -> Result<WideFieldMask, ConvertRefusal> {
-    let mut on = WideFieldMask::EMPTY;
+    let mut after = WideFieldMask::EMPTY;
     for path in paths {
-        on = on.with(guard_field_at(def, fields, path, role)?);
+        after = after.with(guard_field_at(def, fields, path, role)?);
     }
-    Ok(on)
+    Ok(after)
 }
 
-/// `(ON, WHEN)` from a def's `kausal`. `None` is an unconditional method.
-fn when_and_on(
+/// Both halves of WHEN from a def's `kausal`: the fields whose change calls the
+/// method, and the guard over values. Neither is an unconditional method. ON is
+/// not here: it is the class the def is registered on.
+fn when_of(
     def: &ActionDef,
     fields: &[FieldRef],
 ) -> Result<(WideFieldMask, Option<Guard>), ConvertRefusal> {
@@ -603,18 +622,17 @@ fn when_and_on(
     match kausal {
         None | Some(KausalSpec::External) => Ok((WideFieldMask::EMPTY, None)),
         Some(KausalSpec::Depends { paths }) => Ok((
-            trigger_on(def, fields, paths, FieldRole::DependsPath)?,
+            changed_fields(def, fields, paths, FieldRole::DependsPath)?,
             None,
         )),
-        // Field-triggered like `Depends` (EXO-635): the trigger fields are ON,
-        // there is no WHEN. The binding does not say which decorator it came
-        // from; `Registered::effect` and the def keep that.
+        // Field-triggered like `Depends` (EXO-635). The mask does not say which
+        // decorator it came from; `Registered::effect` and the def keep that.
         Some(KausalSpec::Constrains { paths }) => Ok((
-            trigger_on(def, fields, paths, FieldRole::ConstrainsPath)?,
+            changed_fields(def, fields, paths, FieldRole::ConstrainsPath)?,
             None,
         )),
         Some(KausalSpec::Onchange { paths }) => Ok((
-            trigger_on(def, fields, paths, FieldRole::OnchangePath)?,
+            changed_fields(def, fields, paths, FieldRole::OnchangePath)?,
             None,
         )),
         Some(KausalSpec::StateGuard {
@@ -665,20 +683,21 @@ pub fn method_of<V: ClassView + ?Sized>(
     view: &V,
 ) -> Result<MethodBinding, ConvertRefusal> {
     let (_, concept) = concept_of(def)?;
-    method_over(def, id, view.fields(concept))
+    method_over(def, id, view.fields(concept)).map(|(method, _)| method)
 }
 
 /// [`method_of`] over an explicit field basis: the reading the behaviour
-/// uses ([`BehaviourView`] answers it for a behaviour classid).
+/// uses ([`BehaviourView`] answers it for a behaviour classid). With it, the
+/// fields whose change calls the method ([`Registered::after`]).
 fn method_over(
     def: &ActionDef,
     id: MethodId,
     fields: &[FieldRef],
-) -> Result<MethodBinding, ConvertRefusal> {
+) -> Result<(MethodBinding, WideFieldMask), ConvertRefusal> {
     if def.on_enter.is_some() {
         return Err(ConvertRefusal::UnportedEffect { what: "on_enter" });
     }
-    let (on, when) = when_and_on(def, fields)?;
+    let (after, when) = when_of(def, fields)?;
     let mut reads = WideFieldMask::EMPTY;
     for name in &def.reads {
         reads = reads.with(field_at(fields, name, FieldRole::Reads)?);
@@ -692,18 +711,20 @@ fn method_over(
     } else {
         ValueDemand::MapOnly
     };
-    Ok(MethodBinding {
+    let method = MethodBinding {
         id,
         sig_rev: SigRev(1),
         name: def.predicate.clone(),
-        on,
+        // ON is the class in the classid, not a set of fields.
+        on: WideFieldMask::EMPTY,
         when,
         reads,
         effects: Vec::new(),
         population: Population::Distinct,
         truth,
         demand,
-    })
+    };
+    Ok((method, after))
 }
 
 /// The extent a class of `fields` fields and `methods` methods needs: one DR64
@@ -865,7 +886,7 @@ pub fn register_defs_with_arms<V: ClassView + ?Sized, C: ConsumerClasses + ?Size
             let fields = bview
                 .lens_fields(behaviour)
                 .expect("the behaviour was declared above");
-            let binding = method_over(def, id, fields)?;
+            let (binding, after) = method_over(def, id, fields)?;
             let schema = ClassSchema {
                 schema_rev,
                 field_count: fields.len(),
@@ -878,6 +899,7 @@ pub fn register_defs_with_arms<V: ClassView + ?Sized, C: ConsumerClasses + ?Size
                 on,
                 arm,
                 behaviour,
+                after,
                 capability: def.predicate.clone(),
                 identity: def.identity.clone(),
                 params: def.params.clone(),

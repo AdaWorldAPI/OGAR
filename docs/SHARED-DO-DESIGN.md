@@ -6,9 +6,12 @@ Shared by OGAR, odoo-rs, zammad-rs and HIRO. Nothing here mints a classid, a
 polyfill word or a lens.
 
 DT64 (lance-graph `lance-graph-dt64`) binds, per classid, ordered
-`MethodBinding`s: identity, ON (the fields whose change triggers it), WHEN (a
-`Guard` over the population), reads, and DO (an ordered list of `Effect`s, each
-a polyfill word over fields). The Frozen polyfill lens is `0xFFFF::0xF000`
+`MethodBinding`s: identity, WHEN (a `Guard` over the population), reads, and DO
+(an ordered list of `Effect`s, each a polyfill word over fields). ON is the
+class in the left half of the classid: the location, never the trigger. The
+trigger is always WHEN (owner, 2026-12-26, EXO-336); "one of these fields
+changed" has no word in a `Guard` and is carried on
+`ogar_action_handler::dt64::Registered::after`. The Frozen polyfill lens is `0xFFFF::0xF000`
 (`POLYFILL_LENS`, 17 words: `IntAdd` ... `KEY_RUNS`, `lance-graph-r2il/src/polyfill.rs`).
 Every word is a fold over a selection; none writes a record, orders a lifecycle
 step, or commits a transaction. The design below keeps that true.

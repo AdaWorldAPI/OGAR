@@ -1039,52 +1039,10 @@ fn a_numeric_state_guard_becomes_a_set_expr_over_the_fields_lane() {
     );
 }
 
-/// `@api.constrains` and `@api.onchange` are field triggers (EXO-635): their
-/// paths become ON, exactly as `Depends` over the same paths, with no WHEN. A
-/// path the class lacks is refused under the decorator's own role.
-#[test]
-fn constrains_and_onchange_bind_their_fields_as_on() {
-    let view = textline_view();
-    let bind = |k| {
-        let mut d = def("x");
-        d.kausal = Some(k);
-        method_of(&d, MethodId(0), &view)
-    };
-    let paths = || vec!["text".to_string(), "width".to_string()];
-    let depends = bind(KausalSpec::Depends { paths: paths() }).expect("depends binds");
-    for k in [
-        KausalSpec::Constrains { paths: paths() },
-        KausalSpec::Onchange { paths: paths() },
-    ] {
-        let m = bind(k).expect("a field trigger binds");
-        assert_eq!(m.on, depends.on);
-        assert!(m.on.has(1) && m.on.has(2) && !m.on.has(0));
-        assert!(m.when.is_none());
-    }
-    assert_eq!(
-        bind(KausalSpec::Constrains {
-            paths: vec!["missing".into()]
-        }),
-        Err(ConvertRefusal::UnknownField {
-            role: FieldRole::ConstrainsPath,
-            name: "missing".into()
-        })
-    );
-    assert_eq!(
-        bind(KausalSpec::Onchange {
-            paths: vec!["missing".into()]
-        }),
-        Err(ConvertRefusal::UnknownField {
-            role: FieldRole::OnchangePath,
-            name: "missing".into()
-        })
-    );
-}
-
 /// What a `SetExpr` equality cannot state is refused as `UnportedGuard`, never
 /// approximated: a string state, an empty set, a lifecycle event and a context
 /// key. (`Constrains` and `Onchange` are field triggers since EXO-635; see
-/// `constrains_and_onchange_bind_their_fields_as_on`.)
+/// `a_field_trigger_is_when_and_never_on`.)
 #[test]
 fn a_guard_that_set_expr_cannot_state_is_refused_not_approximated() {
     let view = textline_view();
@@ -1136,43 +1094,8 @@ fn a_guard_that_set_expr_cannot_state_is_refused_not_approximated() {
     );
 }
 
-/// `Depends` over fields of the class is ON; `methods_on` finds the method
-/// under exactly those fields.
-#[test]
-fn depends_paths_become_on_and_methods_on_finds_them() {
-    let view = textline_view();
-    let mut d = def("recompute");
-    d.kausal = Some(KausalSpec::Depends {
-        paths: vec!["text".into(), "width".into()],
-    });
-    let m = method_of(&d, MethodId(0), &view).unwrap();
-    assert!(m.on.has(1) && m.on.has(2) && !m.on.has(0));
-    assert!(m.when.is_none());
-
-    d.kausal = Some(KausalSpec::Depends {
-        paths: vec!["text.nested".into()],
-    });
-    assert_eq!(
-        method_of(&d, MethodId(0), &view),
-        Err(ConvertRefusal::UnknownField {
-            role: FieldRole::DependsPath,
-            name: "text.nested".into()
-        })
-    );
-
-    // Through the store: register one class with a Depends method and look it
-    // up by the field that triggers it.
-    fn recompute() -> Vec<ActionDef> {
-        let mut d = ActionDef::new(
-            "ogit-ocr/textline::action_def::recompute",
-            "recompute",
-            "ogit-ocr/textline",
-        );
-        d.kausal = Some(KausalSpec::Depends {
-            paths: vec!["text".into()],
-        });
-        vec![d]
-    }
+/// `actions` of a text line, registered in a store of their own.
+fn register_triggered(actions: fn() -> Vec<ActionDef>) -> (BindStore, TableOutcome) {
     fn none() -> Vec<(String, u16)> {
         Vec::new()
     }
@@ -1180,17 +1103,95 @@ fn depends_paths_become_on_and_methods_on_finds_them() {
         domain: "probe",
         expected_executors: &[],
         entries: none,
-        actions: recompute,
+        actions,
     };
     let mut store = BindStore::new();
-    let out = register_probe(&mut store, &view, &table).unwrap();
-    let reg = out.registered().next().unwrap();
-    assert_eq!(out.method_ids(), vec![MethodId(u32::from(reg.arm))]);
-    assert_eq!(reg.on, class_ids::TEXTLINE);
-    let bview = BehaviourView::from_outcomes(&view, [&out]);
-    let r = store.resolve(&bview, reg.behaviour, REV).unwrap();
-    assert_eq!(r.methods_on(1).count(), 1);
-    assert_eq!(r.methods_on(0).count(), 0);
+    let out = register_probe(&mut store, &textline_view(), &table).unwrap();
+    (store, out)
+}
+
+/// ON is the location and never the trigger; the trigger is WHEN (EXO-336).
+/// The paths of `@api.depends`, `@api.constrains` and `@api.onchange` (EXO-635)
+/// are what must have changed: [`Registered::after`]. The binding's `on` has
+/// none of them, and a def that no change calls has an empty `after`.
+#[test]
+fn a_field_trigger_is_when_and_never_on() {
+    fn kausal() -> Vec<KausalSpec> {
+        let paths = || vec!["text".to_string(), "width".to_string()];
+        vec![
+            KausalSpec::Depends { paths: paths() },
+            KausalSpec::Constrains { paths: paths() },
+            KausalSpec::Onchange { paths: paths() },
+            KausalSpec::External,
+        ]
+    }
+    // One identity has one arm, so each is registered in a store of its own.
+    fn nth(n: usize) -> Vec<ActionDef> {
+        let mut d = ActionDef::new(
+            "ogit-ocr/textline::action_def::recompute",
+            "recompute",
+            "ogit-ocr/textline",
+        );
+        d.kausal = kausal().into_iter().nth(n);
+        vec![d]
+    }
+    let view = textline_view();
+    let tables: [fn() -> Vec<ActionDef>; 4] = [|| nth(0), || nth(1), || nth(2), || nth(3)];
+    for (n, actions) in tables.into_iter().enumerate() {
+        let (store, out) = register_triggered(actions);
+        let reg = out.registered().next().expect("it registers");
+        assert_eq!(out.method_ids(), vec![MethodId(u32::from(reg.arm))]);
+        // ON is the class, the left half of the address.
+        assert_eq!(reg.on, class_ids::TEXTLINE);
+        assert_eq!((reg.behaviour >> 16) as u16, reg.on);
+        let changed = n < 3;
+        assert_eq!(
+            (reg.after.has(0), reg.after.has(1), reg.after.has(2)),
+            (false, changed, changed),
+            "{n}"
+        );
+        let bview = BehaviourView::from_outcomes(&view, [&out]);
+        let r = store.resolve(&bview, reg.behaviour, REV).unwrap();
+        assert!(
+            r.methods
+                .iter()
+                .all(|m| m.on.is_empty() && m.when.is_none())
+        );
+        assert_eq!((0..3).map(|at| r.methods_on(at).count()).sum::<usize>(), 0);
+    }
+}
+
+/// A trigger path that the class lacks refuses the def, under the role of its
+/// own decorator.
+#[test]
+fn a_trigger_path_the_class_lacks_is_refused_by_its_role() {
+    let view = textline_view();
+    let bind = |k| {
+        let mut d = def("x");
+        d.kausal = Some(k);
+        method_of(&d, MethodId(0), &view)
+    };
+    let paths = || vec!["text.nested".to_string()];
+    for (kausal, role) in [
+        (
+            KausalSpec::Depends { paths: paths() },
+            FieldRole::DependsPath,
+        ),
+        (
+            KausalSpec::Constrains { paths: paths() },
+            FieldRole::ConstrainsPath,
+        ),
+        (
+            KausalSpec::Onchange { paths: paths() },
+            FieldRole::OnchangePath,
+        ),
+    ] {
+        let name = "text.nested".to_string();
+        assert_eq!(
+            bind(kausal),
+            Err(ConvertRefusal::UnknownField { role, name })
+        );
+    }
 }
 
 /// An `on_enter` transition has no Frozen word: refused, not dropped. An
