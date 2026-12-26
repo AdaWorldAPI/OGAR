@@ -124,8 +124,18 @@ and keep `Verdict` where it is.
   `CapabilityExecutor`, the OGAR-native runtime in `ogar-action-handler`) are
   external calls: gate, never F000. The `ActionDef` lift is documented in
   `docs/HIRO-DO-ARM-LIFT.md`.
-- Read-only conditions (a HIRO `ModelFilter`, lifted as a `StateGuard`) are
-  WHEN, a `Guard` over the population. `dt64::when_and_on` ports a
+- A HIRO `ModelFilter` is ON: it narrows the population a capability applies
+  on. arago's own handler configurations say so
+  ([arago/ActionHandlers](https://github.com/arago/ActionHandlers), read
+  2026-12-26): it stands under `Applicability`, never under `Capability`, and
+  selects nodes (`NodeType` = `Machine`, for the WMI handler also
+  `MachineClass` = `Windows`). Neither configuration names a trigger. What
+  calls a capability is a KnowledgeItem's `<Action>`, and what starts the
+  KnowledgeItem is its issue condition (OGIT `AutomationIssue`): that is WHEN.
+- DT64 has one place for a condition over values, `MethodBinding::when`, so a
+  filter lifted as a `StateGuard` is stored there although it says ON. A place
+  of its own for the narrowing is lance-graph's to add (EXO-336).
+  `dt64::when_of` ports a
   `StateGuard` over decimal-literal values as a Kleene `SetExpr`; see the
   validity-plane blocker for what that does and does not give.
 

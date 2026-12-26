@@ -435,6 +435,18 @@ id, per capability, `{"on <expr>": {param: template}}`, plus the list form
 `convert_applicabilities_from_json`; `test/graph_conn/mock_test.exs`). HIRO's library
 never expands the `${...}` templates, and neither does OGAR.
 
+**Update 2026-12-26, from the sources.** arago's own handler configurations
+([arago/ActionHandlers](https://github.com/arago/ActionHandlers), commit `7d279be`)
+confirm the YAML half: `Applicability` is a list of `Priority`, `ModelFilter` and
+`Parameter`, and the filter is nested, `ModelFilter: {Var: {Name, Mode, Value}}` or a
+list of `Var` (SSH: `NodeType` = `Machine`; WMI: also `MachineClass` = `Windows`,
+priority 70 against 50). The wire half stays UNCONFIRMED. The filter narrows the
+population, so it is ON too; neither file names a trigger. OGIT agrees:
+`ActionApplicability` is "such as `on ogit/_id`" with a mandatory `environmentFilter`.
+WHEN is one level up: a KnowledgeItem's condition is compared with an `AutomationIssue`,
+and its `<Action Capability=...>` calls the capability. `NTO/Automation` is identical in
+almatoai/OGIT and our fork.
+
 **The applicability is the ON.** An applicability names the class a behaviour applies
 on, not a WHEN guard. `AppliesOn { handler, capability, on, parameters }` is the
 primary reading (`ogar_action_handler::parse_applies_on`,

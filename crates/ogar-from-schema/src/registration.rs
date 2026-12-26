@@ -24,7 +24,8 @@
 //!   readable wire shape (handler id → capability → `{"on <expr>": {param:
 //!   template}}`) lifts to [`AppliesOn`] (see below). The older
 //!   `ModelFilter{Var,Mode,Value}` → [`KausalSpec::StateGuard`] lift is kept as
-//!   the **legacy guard reading** (see [`ModelFilter`]); it is UNCONFIRMED.
+//!   the **legacy guard reading** (see [`ModelFilter`]): the filter is confirmed
+//!   in arago's handler configuration, not on the wire.
 //!
 //! # The applicability is the ON, not a WHEN guard (2026-11-18)
 //!
@@ -159,10 +160,18 @@ pub type RegisteredCapabilities = BTreeMap<String, RegisteredCapability>;
 /// attribute `Var` `Mode`-matches `Value`", the field-for-field source of a
 /// [`KausalSpec::StateGuard`].
 ///
-/// **UNCONFIRMED (2026-11-18).** This shape is not found in any HIRO client
-/// repository (graph_conn, hiro-client-python, hiro-client-java,
-/// python-arago-actors); it comes from the arago handler YAML config and the
-/// earlier harvest only. It is still accepted, as the **legacy guard reading**.
+/// **Confirmed as handler configuration, UNCONFIRMED on the wire (2026-12-26).**
+/// arago's own `aae.yaml` stanzas
+/// (<https://github.com/arago/ActionHandlers>: `ssh_based_actions/README.md`,
+/// `simple wmi actionhandler/Readme.md`) carry it under `Applicability`, nested:
+/// `ModelFilter: {Var: {Name, Mode, Value}}`, or a list of such `Var` entries.
+/// This struct is the flat form of one `Var`. No HIRO client repository
+/// (graph_conn, hiro-client-python, hiro-client-java, python-arago-actors) sends
+/// it over REST.
+///
+/// It is **ON**: it narrows the population the handler's capabilities apply on
+/// (`NodeType` = `Machine`), and names no trigger. The lift to a `StateGuard` is
+/// the **legacy guard reading**, kept for its callers.
 /// The readable wire shape is graph_conn's `on <expr>` form, see [`AppliesOn`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
