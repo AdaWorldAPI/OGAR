@@ -1110,7 +1110,8 @@ fn register_triggered(actions: fn() -> Vec<ActionDef>) -> (BindStore, TableOutco
     (store, out)
 }
 
-/// ON is the location and never the trigger; the trigger is WHEN (EXO-336).
+/// ON is the population, the records of a class, and never the trigger; the
+/// trigger is WHEN (EXO-336).
 /// The paths of `@api.depends`, `@api.constrains` and `@api.onchange` (EXO-635)
 /// are what must have changed: [`Registered::after`]. The binding's `on` has
 /// none of them, and a def that no change calls has an empty `after`.

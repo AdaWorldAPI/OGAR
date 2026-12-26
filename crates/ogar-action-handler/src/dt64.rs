@@ -67,12 +67,12 @@
 //!
 //! ## ON and WHEN
 //!
-//! ON is the location, the class in the left half of the classid. It is never
-//! the trigger; the trigger is always WHEN (owner, 2026-12-26, EXO-336). A
-//! binding's WHEN is a guard over values and has no word for "one of these
+//! ON is the population a method works on: the records of the class in the left
+//! half of the classid, which can be narrowed further. It is never the trigger;
+//! the trigger is always WHEN (owner, 2026-12-26, EXO-336). A binding's WHEN is a guard over values and has no word for "one of these
 //! fields changed", so that half of WHEN travels on the [`Registered`] row as
 //! [`Registered::after`]. `MethodBinding::on` is always empty here, and
-//! `methods_on` finds nothing: who looks for what a change calls intersects the
+//! `methods_on` finds nothing: a mask of fields is no population. Who looks for what a change calls intersects the
 //! change with `after`. A path that is no field of the class still refuses the
 //! def. The mask is part of the method's identity all the same: `sig_rev` is
 //! made of it, so the same behaviour with another trigger is refused as
@@ -628,7 +628,8 @@ fn revision_of(after: &WideFieldMask) -> SigRev {
 
 /// Both halves of WHEN from a def's `kausal`: the fields whose change calls the
 /// method, and the guard over values. Neither is an unconditional method. ON is
-/// not here: it is the class the def is registered on.
+/// not here: it is the population, the records of the class the def is
+/// registered on.
 fn when_of(
     def: &ActionDef,
     fields: &[FieldRef],
@@ -736,7 +737,7 @@ fn method_over(
         id,
         sig_rev: revision_of(&after),
         name: def.predicate.clone(),
-        // ON is the class in the classid, not a set of fields.
+        // ON is the population of the class in the classid, not a set of fields.
         on: WideFieldMask::EMPTY,
         when,
         reads,
