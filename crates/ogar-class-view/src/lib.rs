@@ -136,6 +136,7 @@ use ogar_vocab::{
     mmio_register,
     network_layer,
     ocr_renderer,
+    odoo_polyfill,
     osm_changeset,
     osm_element_tag,
     osm_gpx_trace,
@@ -248,6 +249,7 @@ fn all_canonical_classes() -> Vec<(&'static str, Class)> {
         ("erp_polyfill", erp_polyfill()),
         ("sap_polyfill", sap_polyfill()),
         ("commercial_document_ext", commercial_document_ext()),
+        ("odoo_polyfill", odoo_polyfill()),
         // ── 0x03XX — Ontology: NO registry rows, BY DESIGN ──
         // Plug-and-play (operator, 2026-08-31: the domain is reached
         // "via plug and play"). The 14 OBO concepts are minted in the
