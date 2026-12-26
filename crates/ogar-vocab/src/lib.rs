@@ -1382,6 +1382,18 @@ const CODEBOOK: &[(&str, u16)] = &[
     // reserved for a future SAP render seat. 5+3 codebook pass: not run;
     // decided directly by the repository owner.
     ("sap_polyfill", 0x020D),
+    // The second field graph of `commercial_document` (`0x0202`). A field
+    // mask addresses 256 positions per classid, and a classid is one graph
+    // (the G of the quad), so a document head with more fields than that
+    // continues in a graph of its own instead of in a second page under
+    // `0x0202`. RBAC and DT64 key on the left half, so the two graphs are
+    // granted and bound independently. Generic to ERP heads (Odoo's
+    // `account.move` has 391 harvested fields; SAP document headers are wide
+    // in the same way), hence a shared row and not a consumer seat. No port
+    // alias: a consumer names it explicitly for the fields it places there.
+    // 5+3 codebook pass: not run; decided directly by the repository owner
+    // 2026-12-26.
+    ("commercial_document_ext", 0x020E),
     // ── 0x03XX — Ontology domain: ZERO vocabulary rows BY DESIGN ──
     // Public OBO biomedical reference ontologies (MONDO disease · HPO
     // phenotype · Uberon anatomy · PATO quality · RO relations). Same posture
@@ -2334,6 +2346,14 @@ pub mod class_ids {
     /// 3, reaffirmed 2026-12-04). Plugging it for a capability answers
     /// `NoCapabilitiesFor`. Reserved for a future SAP render seat.
     pub const SAP_POLYFILL: u16 = 0x020D;
+    /// `commercial_document_ext` (`0x020E`) — the second field graph of
+    /// [`COMMERCIAL_DOCUMENT`]: the fields of a document head beyond the 256
+    /// positions one classid addresses. A graph of its own, so grants and
+    /// method bindings on it are independent of `0x0202`. It carries no
+    /// capability table of its own and no port alias; `Class` is
+    /// attribute-less because which fields sit here is the consumer's
+    /// codebook, not OGAR's.
+    pub const COMMERCIAL_DOCUMENT_EXT: u16 = 0x020E;
 
     // ── 0x04XX — Weather / Atmosphere domain ──
 
@@ -2739,6 +2759,7 @@ pub mod class_ids {
         ("unit_of_measure", UNIT_OF_MEASURE),
         ("erp_polyfill", ERP_POLYFILL),
         ("sap_polyfill", SAP_POLYFILL),
+        ("commercial_document_ext", COMMERCIAL_DOCUMENT_EXT),
         // 0x04XX — Weather / Atmosphere
         ("weather_cell", WEATHER_CELL),
         ("weather_static_cell", WEATHER_STATIC_CELL),
@@ -3703,6 +3724,7 @@ pub fn all_promoted_classes() -> Vec<Class> {
         unit_of_measure(),
         erp_polyfill(),
         sap_polyfill(),
+        commercial_document_ext(),
         // 0x07XX — OSINT arm: ZERO vocabulary rows BY DESIGN (operator
         // ruling 2026-07-02, corrects PR #145's hallucinated
         // `osint_system` / `osint_person` mints); no calls follow — OGAR
@@ -4737,6 +4759,21 @@ pub fn sap_polyfill() -> Class {
     let mut c = Class::new("SapPolyfill");
     c.language = Language::Unknown;
     c.canonical_concept = Some("sap_polyfill".to_string());
+    c.associations = Vec::new();
+    c.attributes = Vec::new();
+    c
+}
+
+/// `commercial_document_ext` (`0x020E`) — the second field graph of
+/// `commercial_document` (see [`class_ids::COMMERCIAL_DOCUMENT_EXT`]).
+///
+/// No attributes and no associations: the fields a consumer places in this
+/// graph come from the consumer's own codebook. The class exists so the row
+/// resolves in the class registry like every other codebook row.
+pub fn commercial_document_ext() -> Class {
+    let mut c = Class::new("CommercialDocumentExt");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("commercial_document_ext".to_string());
     c.associations = Vec::new();
     c.attributes = Vec::new();
     c
@@ -6860,6 +6897,7 @@ mod tests {
             "unit_of_measure",
             "erp_polyfill",
             "sap_polyfill",
+            "commercial_document_ext",
         ] {
             let id = canonical_concept_id(commerce_concept)
                 .unwrap_or_else(|| panic!("{commerce_concept} missing from codebook"));

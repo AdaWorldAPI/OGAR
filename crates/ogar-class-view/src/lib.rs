@@ -87,6 +87,7 @@ use ogar_vocab::{
     chess_piece,
     chess_position,
     commercial_document,
+    commercial_document_ext,
     commercial_line_item,
     credential_approval,
     crm_call,
@@ -246,6 +247,7 @@ fn all_canonical_classes() -> Vec<(&'static str, Class)> {
         ("unit_of_measure", unit_of_measure()),
         ("erp_polyfill", erp_polyfill()),
         ("sap_polyfill", sap_polyfill()),
+        ("commercial_document_ext", commercial_document_ext()),
         // ── 0x03XX — Ontology: NO registry rows, BY DESIGN ──
         // Plug-and-play (operator, 2026-08-31: the domain is reached
         // "via plug and play"). The 14 OBO concepts are minted in the
