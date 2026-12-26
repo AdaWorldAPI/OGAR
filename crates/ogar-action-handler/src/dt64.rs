@@ -98,7 +98,8 @@
 //! DT64 reads the basis of a behaviour lens (right half `0xF###`) by its FULL
 //! classid ([`ClassView::lens_fields`], O9), never from the left half's data
 //! basis. [`BehaviourView`] is the consumer's view with each registered
-//! behaviour declared as a reading of its class: the lens basis IS the class's
+//! behaviour declared as a reading: the consumer's own reading of that lens
+//! if its view answers [`ClassView::lens_fields`] for it, else the class's
 //! field basis, answered explicitly per declared classid, so an undeclared
 //! behaviour classid is `UnknownLensBasis`, not an inherited data basis.
 //!
@@ -421,9 +422,16 @@ impl ConsumerClasses for CanonicalClasses {
 /// readings of their classes. DT64 reads a behaviour lens (right half
 /// `0xF###`) by its FULL classid (O9); this view answers
 /// [`ClassView::lens_fields`] (and `lens_fields_at`) only for a declared
-/// behaviour, with the field basis of the consumer class it applies on. An
-/// undeclared behaviour classid is unknown: it never reads the data class's
-/// basis by accident.
+/// behaviour. The basis is the consumer's own reading of that lens when its
+/// view declares one ([`ClassView::lens_fields`] on the inner view), and the
+/// field basis of the consumer class it applies on otherwise. An undeclared
+/// behaviour classid is unknown: it never reads the data class's basis by
+/// accident.
+///
+/// The consumer's own reading is how a behaviour names fields its class's
+/// basis does not hold: fields of a second graph of the same record, or what
+/// it reaches through a relation. The intake declares that reading; the
+/// converter only resolves names against it.
 #[derive(Debug)]
 pub struct BehaviourView<'v, V: ClassView + ?Sized> {
     inner: &'v V,
@@ -476,13 +484,23 @@ impl<V: ClassView + ?Sized> ClassView for BehaviourView<'_, V> {
         self.inner.dolce_category_id(class)
     }
     fn lens_fields(&self, lens: u32) -> Option<&[FieldRef]> {
-        self.readings.get(&lens).map(|&c| self.inner.fields(c))
+        let &c = self.readings.get(&lens)?;
+        Some(
+            self.inner
+                .lens_fields(lens)
+                .unwrap_or_else(|| self.inner.fields(c)),
+        )
     }
     fn fields_at(&self, class: ClassId, schema_rev: u32) -> Option<&[FieldRef]> {
         self.inner.fields_at(class, schema_rev)
     }
     fn lens_fields_at(&self, lens: u32, schema_rev: u32) -> Option<&[FieldRef]> {
         let &c = self.readings.get(&lens)?;
+        // A consumer that declares the lens's own reading keeps its own
+        // history for it; the class's history is not read in its place.
+        if self.inner.lens_fields(lens).is_some() {
+            return self.inner.lens_fields_at(lens, schema_rev);
+        }
         self.inner.fields_at(c, schema_rev)
     }
 }

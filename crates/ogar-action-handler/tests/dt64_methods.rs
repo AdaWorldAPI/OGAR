@@ -2034,3 +2034,97 @@ fn defs_built_at_run_time_register_like_a_table() {
     );
     assert_eq!(empty.class_count(), 0);
 }
+
+/// A consumer view that declares its own reading for one behaviour lens.
+struct WithReading {
+    data: Fields,
+    lens: u32,
+    reading: Vec<FieldRef>,
+}
+
+impl ClassView for WithReading {
+    fn fields(&self, class: ClassId) -> &[FieldRef] {
+        self.data.fields(class)
+    }
+    fn template(&self, _class: ClassId) -> DisplayTemplate {
+        DisplayTemplate::Detail
+    }
+    fn dolce_category_id(&self, _class: ClassId) -> u8 {
+        0
+    }
+    fn lens_fields(&self, lens: u32) -> Option<&[FieldRef]> {
+        (lens == self.lens).then_some(self.reading.as_slice())
+    }
+}
+
+/// The intake declares the reading: a behaviour whose consumer view answers
+/// `lens_fields` for its classid is resolved against that reading, so it can
+/// name a field its class's basis does not hold (a field of a second graph of
+/// the record, or one reached through a relation). A behaviour with no
+/// declared reading still resolves against the class's basis and is refused
+/// on the same name.
+#[test]
+fn a_consumers_own_lens_reading_is_the_basis_of_that_behaviour_only() {
+    fn two() -> Vec<ActionDef> {
+        ["with_reading", "without"]
+            .into_iter()
+            .map(|p| {
+                let mut d = def(p);
+                d.kausal = Some(KausalSpec::External);
+                d.reads = vec!["text".into(), "elsewhere".into()];
+                d
+            })
+            .collect()
+    }
+    let table = DomainTable {
+        domain: "probe",
+        expected_executors: &[],
+        entries: || Vec::new(),
+        actions: two,
+    };
+    let arms = probe_arms(&table);
+    let on = class_ids::TEXTLINE;
+    let lens = (u32::from(on) << 16) | 0xF800;
+    let view = WithReading {
+        data: textline_view(),
+        lens,
+        // Its own order: `elsewhere` first, so a position of the class basis
+        // would not find `text`.
+        reading: ["elsewhere", "text"]
+            .iter()
+            .map(|l| FieldRef::new((*l).to_string(), (*l).to_string()))
+            .collect(),
+    };
+    assert!(view.fields(on).iter().all(|f| f.label != "elsewhere"));
+
+    let mut store = BindStore::new();
+    let out =
+        register_domain_table_with_arms(&mut store, &view, &CanonicalClasses, &arms, &table, REV)
+            .expect("the table is accepted");
+    let with = out
+        .rows
+        .iter()
+        .find(|r| r.predicate == "with_reading")
+        .unwrap();
+    let reg = with
+        .result
+        .as_ref()
+        .expect("resolved against its own reading");
+    assert_eq!(reg.behaviour, lens);
+    assert_eq!(
+        out.rows
+            .iter()
+            .find(|r| r.predicate == "without")
+            .unwrap()
+            .result,
+        Err(ConvertRefusal::UnknownField {
+            role: FieldRole::Reads,
+            name: "elsewhere".into()
+        })
+    );
+    // The stored method reads positions of the declared reading: both of its
+    // two fields, and nothing beyond them.
+    let bview = BehaviourView::from_outcomes(&view, [&out]);
+    assert_eq!(bview.lens_fields(lens).map(<[FieldRef]>::len), Some(2));
+    assert_eq!(store.class_count(), 1);
+}
