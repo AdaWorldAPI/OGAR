@@ -1161,6 +1161,51 @@ fn a_field_trigger_is_when_and_never_on() {
     }
 }
 
+/// What calls a behaviour is part of it: the same def with another trigger, or
+/// with none, is refused at its classid, and the same one again is not.
+#[test]
+fn another_trigger_is_another_behaviour() {
+    fn on_change_of(paths: &[&str]) -> Vec<ActionDef> {
+        let mut d = ActionDef::new(
+            "ogit-ocr/textline::action_def::recompute",
+            "recompute",
+            "ogit-ocr/textline",
+        );
+        d.kausal = Some(match paths {
+            [] => KausalSpec::External,
+            _ => KausalSpec::Depends {
+                paths: paths.iter().map(|p| (*p).to_string()).collect(),
+            },
+        });
+        vec![d]
+    }
+    let table = |actions| DomainTable {
+        domain: "probe",
+        expected_executors: &[],
+        entries: Vec::new,
+        actions,
+    };
+    let view = textline_view();
+    let (mut store, first) = register_triggered(|| on_change_of(&["text"]));
+    let behaviour = first.registered().next().unwrap().behaviour;
+    let again = register_probe(&mut store, &view, &table(|| on_change_of(&["text"])));
+    assert_eq!(again.as_ref(), Ok(&first));
+    let others: [fn() -> Vec<ActionDef>; 3] = [
+        || on_change_of(&["width"]),
+        || on_change_of(&["text", "width"]),
+        || on_change_of(&[]),
+    ];
+    for other in others {
+        assert_eq!(
+            register_probe(&mut store, &view, &table(other)),
+            Err(TableRefusal::Dt64 {
+                class: behaviour,
+                refusal: Refusal::BehaviourImmutable(behaviour)
+            })
+        );
+    }
+}
+
 /// A trigger path that the class lacks refuses the def, under the role of its
 /// own decorator.
 #[test]

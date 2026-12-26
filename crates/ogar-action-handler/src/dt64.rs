@@ -59,7 +59,8 @@
 //! | `required_role` (a const on the gate, not on this `ActionDef`) | not part of the method: it stays on the gate |
 //! | priority (arago applicability, not on `ActionDef`) | none |
 //!
-//! `sig_rev` is `SigRev(1)`, `population` is `Distinct`, `truth` is
+//! `sig_rev` is `SigRev(1)` for a method that no field change calls (else see
+//! [ON and WHEN](#on-and-when)), `population` is `Distinct`, `truth` is
 //! `ThreeValued` exactly when the guard is Kleene (else `TwoValued`), and
 //! `demand` is `Values` when the method reads a field or has a guard, else
 //! `MapOnly`.
@@ -73,7 +74,9 @@
 //! [`Registered::after`]. `MethodBinding::on` is always empty here, and
 //! `methods_on` finds nothing: who looks for what a change calls intersects the
 //! change with `after`. A path that is no field of the class still refuses the
-//! def.
+//! def. The mask is part of the method's identity all the same: `sig_rev` is
+//! made of it, so the same behaviour with another trigger is refused as
+//! `BehaviourImmutable`, and a reference to the one is refused under the other.
 //!
 //! ## Behaviour arms
 //!
@@ -605,6 +608,24 @@ fn changed_fields(
     Ok(after)
 }
 
+/// The signature revision of a method that a change of the fields `after`
+/// calls: 1 when nothing does, else a hash (32-bit FNV-1a) of the positions.
+/// The binding has no place for `after`, and without this two triggers of one
+/// behaviour would be the same binding.
+fn revision_of(after: &WideFieldMask) -> SigRev {
+    let positions = (0..=u8::MAX).filter(|p| after.has(*p));
+    let mut hash: Option<u32> = None;
+    for position in positions {
+        let so_far = hash.unwrap_or(0x811C_9DC5);
+        hash = Some((so_far ^ u32::from(position)).wrapping_mul(0x0100_0193));
+    }
+    match hash {
+        None => SigRev(1),
+        // 1 is taken by the methods without a trigger, 0 by nobody.
+        Some(hash) => SigRev(hash.max(2)),
+    }
+}
+
 /// Both halves of WHEN from a def's `kausal`: the fields whose change calls the
 /// method, and the guard over values. Neither is an unconditional method. ON is
 /// not here: it is the class the def is registered on.
@@ -713,7 +734,7 @@ fn method_over(
     };
     let method = MethodBinding {
         id,
-        sig_rev: SigRev(1),
+        sig_rev: revision_of(&after),
         name: def.predicate.clone(),
         // ON is the class in the classid, not a set of fields.
         on: WideFieldMask::EMPTY,
