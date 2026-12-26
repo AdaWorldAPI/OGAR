@@ -1394,6 +1394,18 @@ const CODEBOOK: &[(&str, u16)] = &[
     // 5+3 codebook pass: not run; decided directly by the repository owner
     // 2026-12-26.
     ("commercial_document_ext", 0x020E),
+    // Behaviour seat for the Odoo consumer (odoo-rs), NOT a business entity,
+    // the same kind of row as `erp_polyfill` and `sap_polyfill` (D14'': a
+    // consumer registers behaviour as `0xF###` under its own left half). The
+    // left side of a behaviour is `domain:slot`; this is the ERP domain's
+    // Odoo slot, so `0x020F :: F###` is "Odoo's own, in ERP". Behaviour
+    // compiled from Odoo's source registers here and not on a generic concept
+    // (`commercial_document`, `tax_policy`, ...): those stay for behaviour
+    // every ERP consumer shares. The seat has no fields; a behaviour on it
+    // declares its own reading of the generic graphs it uses. No capability
+    // table in OGAR: the consumer brings its own. 5+3 codebook pass: not run;
+    // decided directly by the repository owner 2026-12-26.
+    ("odoo_polyfill", 0x020F),
     // ── 0x03XX — Ontology domain: ZERO vocabulary rows BY DESIGN ──
     // Public OBO biomedical reference ontologies (MONDO disease · HPO
     // phenotype · Uberon anatomy · PATO quality · RO relations). Same posture
@@ -2354,6 +2366,13 @@ pub mod class_ids {
     /// attribute-less because which fields sit here is the consumer's
     /// codebook, not OGAR's.
     pub const COMMERCIAL_DOCUMENT_EXT: u16 = 0x020E;
+    /// `odoo_polyfill` (`0x020F`) — the Odoo consumer's behaviour seat in the
+    /// ERP domain, not a business entity. Behaviour compiled from Odoo's
+    /// source registers at `0x020F :: F###`; the generic ERP concepts keep
+    /// the behaviour every consumer shares. Attribute-less: a behaviour on
+    /// the seat declares its own reading of the graphs it uses. OGAR holds no
+    /// capability table for it; odoo-rs brings its own.
+    pub const ODOO_POLYFILL: u16 = 0x020F;
 
     // ── 0x04XX — Weather / Atmosphere domain ──
 
@@ -2760,6 +2779,7 @@ pub mod class_ids {
         ("erp_polyfill", ERP_POLYFILL),
         ("sap_polyfill", SAP_POLYFILL),
         ("commercial_document_ext", COMMERCIAL_DOCUMENT_EXT),
+        ("odoo_polyfill", ODOO_POLYFILL),
         // 0x04XX — Weather / Atmosphere
         ("weather_cell", WEATHER_CELL),
         ("weather_static_cell", WEATHER_STATIC_CELL),
@@ -3725,6 +3745,7 @@ pub fn all_promoted_classes() -> Vec<Class> {
         erp_polyfill(),
         sap_polyfill(),
         commercial_document_ext(),
+        odoo_polyfill(),
         // 0x07XX — OSINT arm: ZERO vocabulary rows BY DESIGN (operator
         // ruling 2026-07-02, corrects PR #145's hallucinated
         // `osint_system` / `osint_person` mints); no calls follow — OGAR
@@ -4774,6 +4795,20 @@ pub fn commercial_document_ext() -> Class {
     let mut c = Class::new("CommercialDocumentExt");
     c.language = Language::Unknown;
     c.canonical_concept = Some("commercial_document_ext".to_string());
+    c.associations = Vec::new();
+    c.attributes = Vec::new();
+    c
+}
+
+/// `odoo_polyfill` (`0x020F`) — the Odoo consumer's behaviour seat (see
+/// [`class_ids::ODOO_POLYFILL`]).
+///
+/// Not a business entity: no attributes, no associations. The class exists
+/// so the seat resolves in the class registry like every other codebook row.
+pub fn odoo_polyfill() -> Class {
+    let mut c = Class::new("OdooPolyfill");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("odoo_polyfill".to_string());
     c.associations = Vec::new();
     c.attributes = Vec::new();
     c
@@ -6898,6 +6933,7 @@ mod tests {
             "erp_polyfill",
             "sap_polyfill",
             "commercial_document_ext",
+            "odoo_polyfill",
         ] {
             let id = canonical_concept_id(commerce_concept)
                 .unwrap_or_else(|| panic!("{commerce_concept} missing from codebook"));
@@ -7232,7 +7268,7 @@ mod tests {
         );
         assert_eq!(concepts_in_domain(ConceptDomain::HR).count(), 4);
         assert_eq!(concepts_in_domain(ConceptDomain::Crm).count(), 15);
-        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 13);
+        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 15);
         assert_eq!(concepts_in_domain(ConceptDomain::ProjectMgmt).count(), 26);
         assert_eq!(concepts_in_domain(ConceptDomain::Anatomy).count(), 5);
         assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 11);
