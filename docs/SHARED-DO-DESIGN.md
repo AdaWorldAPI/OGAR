@@ -6,9 +6,13 @@ Shared by OGAR, odoo-rs, zammad-rs and HIRO. Nothing here mints a classid, a
 polyfill word or a lens.
 
 DT64 (lance-graph `lance-graph-dt64`) binds, per classid, ordered
-`MethodBinding`s: identity, ON (the fields whose change triggers it), WHEN (a
-`Guard` over the population), reads, and DO (an ordered list of `Effect`s, each
-a polyfill word over fields). The Frozen polyfill lens is `0xFFFF::0xF000`
+`MethodBinding`s: identity, WHEN (a `Guard` over the population), reads, and DO
+(an ordered list of `Effect`s, each a polyfill word over fields). ON is the
+population: the records of the class in the left half of the classid, which can
+be narrowed further (HIRO's `ModelFilter`). It is never the trigger. The
+trigger is always WHEN (owner, 2026-12-26, EXO-336); "one of these fields
+changed" has no word in a `Guard` and is carried on
+`ogar_action_handler::dt64::Registered::after`. The Frozen polyfill lens is `0xFFFF::0xF000`
 (`POLYFILL_LENS`, 17 words: `IntAdd` ... `KEY_RUNS`, `lance-graph-r2il/src/polyfill.rs`).
 Every word is a fold over a selection; none writes a record, orders a lifecycle
 step, or commits a transaction. The design below keeps that true.
@@ -103,7 +107,7 @@ and keep `Verdict` where it is.
 ### odoo-rs
 
 - Derived values: `_compute_*` methods (`KausalSpec::Depends`) are the F000
-  candidates (ON = the `depends` paths; the fold, if it is one, is the
+  candidates (WHEN = a change of the `depends` paths; the fold, if it is one, is the
   derived value). Whether a given `_compute_` is a population fold needs its
   lowered body, which odoo-rs does not have (see blockers). Until then a
   `Depends` def with no `writes` is `Unresolved`, and one with `writes` is
@@ -120,8 +124,18 @@ and keep `Verdict` where it is.
   `CapabilityExecutor`, the OGAR-native runtime in `ogar-action-handler`) are
   external calls: gate, never F000. The `ActionDef` lift is documented in
   `docs/HIRO-DO-ARM-LIFT.md`.
-- Read-only conditions (a HIRO `ModelFilter`, lifted as a `StateGuard`) are
-  WHEN, a `Guard` over the population. `dt64::when_and_on` ports a
+- A HIRO `ModelFilter` is ON: it narrows the population a capability applies
+  on. arago's own handler configurations say so
+  ([arago/ActionHandlers](https://github.com/arago/ActionHandlers), read
+  2026-12-26): it stands under `Applicability`, never under `Capability`, and
+  selects nodes (`NodeType` = `Machine`, for the WMI handler also
+  `MachineClass` = `Windows`). Neither configuration names a trigger. What
+  calls a capability is a KnowledgeItem's `<Action>`, and what starts the
+  KnowledgeItem is its issue condition (OGIT `AutomationIssue`): that is WHEN.
+- DT64 has one place for a condition over values, `MethodBinding::when`, so a
+  filter lifted as a `StateGuard` is stored there although it says ON. A place
+  of its own for the narrowing is lance-graph's to add (EXO-336).
+  `dt64::when_of` ports a
   `StateGuard` over decimal-literal values as a Kleene `SetExpr`; see the
   validity-plane blocker for what that does and does not give.
 
@@ -312,7 +326,7 @@ over the class methods, on Bardioc's HIRO class view. It is not the route.
 |---|---|
 | ActionHandler (what provides applicability and capability) | the class `action_handler` (`0x0C07`, HIRO domain `0x0C`) in Bardioc's class view, with its `ActionDef`s |
 | ActionCapability | one `ActionDef` on that class, registering as a method `0x0C07 :: F###` |
-| ActionApplicability | the ON: the class a capability applies on |
+| ActionApplicability | the ON: the population a capability applies on, a class and what its filter leaves of it |
 | a running handler instance | the Actor: the route |
 
 This corrects an earlier reading in the proposal and in the listings, which
