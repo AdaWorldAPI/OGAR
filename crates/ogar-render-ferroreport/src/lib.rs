@@ -449,6 +449,7 @@ fn element(x: f32, y: f32, w: f32, h: f32, kind: ElementKind) -> Element {
         conditional: None,
         tag: None,
         link: None,
+        hints: None,
         kind,
     }
 }
@@ -808,6 +809,8 @@ pub fn lower<'a>(
         uses_data_source: false,
         horizontal: false,
         pdf: Default::default(),
+        office: Default::default(),
+        ignore_pagination: false,
         warnings: Vec::new(),
     };
 
