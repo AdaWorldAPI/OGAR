@@ -26,6 +26,14 @@
 //! only, never content or data. This crate can only REFER to a style by name
 //! ([`emit_styled`], Pandoc's `custom-style`) and ask for a page break
 //! ([`emit_page_break`]); it sets no font, size or colour itself.
+//!
+//! The `.docx` reference document is generated from the customer's
+//! [`ogar_doc_ir::layout::DocTheme`] by [`reference_docx::reference_docx`], so
+//! the corporate design has one source, OGAR's layout layer, for every
+//! renderer. Every theme style is written under its own name, which is the
+//! name [`emit_styled`] refers to.
+
+pub mod reference_docx;
 
 use ogar_doc_ir::DocPage;
 use ogar_doc_ir::area::{AreaMap, resolve};
