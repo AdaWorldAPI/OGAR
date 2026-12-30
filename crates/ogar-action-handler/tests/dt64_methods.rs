@@ -1515,6 +1515,7 @@ fn a_consumer_ledger_that_crosses_ogars_arms_is_refused_by_name() {
         vec![textline_def("probe_one")]
     }
     let id = "ogit-ocr/textline::action_def::probe_one";
+    let other = "ogit-ocr/textline::action_def::other";
     let (canon_id, canon_arm) = CANONICAL[0];
     let view = textline_view();
     let table = textline_table(one);
@@ -1564,11 +1565,11 @@ fn a_consumer_ledger_that_crosses_ogars_arms_is_refused_by_name() {
         })
     );
     assert_eq!(
-        try_arms(ConsumerArms::new().with(id, 0xF800).with("other", 0xF800)),
+        try_arms(ConsumerArms::new().with(id, 0xF800).with(other, 0xF800)),
         refused(LedgerRefusal::DuplicateArm {
             arm: 0xF800,
             first: id.into(),
-            second: "other".into()
+            second: other.into()
         })
     );
     // The edges of the consumer range are accepted.
@@ -1824,6 +1825,47 @@ fn shared_ticket() -> (Consumer, ClassMap) {
             .with("crm_ticket", class_ids::CRM_TICKET)
             .with("zammad_seat", SEAT),
     )
+}
+
+/// One arm on two classes is two behaviours. Where the consumer's mapping puts
+/// both owners on one class, the table is refused by name and nothing is
+/// registered.
+#[test]
+fn an_arm_is_unique_on_its_class() {
+    let (close, escalate) = (
+        "ogit-crm/crm_ticket::action_def::close_ticket",
+        "ogit-zammad/zammad_seat::action_def::escalate_to_group",
+    );
+    let arms = ConsumerArms::new()
+        .with(close, 0xF800)
+        .with(escalate, 0xF800);
+    let table = ticket_table(ticket_close_and_seat);
+    let run = |classes: &ClassMap| {
+        let view = Consumer::of(&[class_ids::CRM_TICKET, SEAT]);
+        let mut store = BindStore::new();
+        let r = register_domain_table_with_arms(&mut store, &view, classes, &arms, &table, REV);
+        (r, store.class_count())
+    };
+    let (apart, _) = run(&shared_ticket().1);
+    let on: Vec<(u16, u16)> = apart
+        .expect("two addresses")
+        .registered()
+        .map(|r| (r.on, r.arm))
+        .collect();
+    assert_eq!(on, [(class_ids::CRM_TICKET, 0xF800), (SEAT, 0xF800)]);
+    let one = ClassMap::new()
+        .with("crm_ticket", SEAT)
+        .with("zammad_seat", SEAT);
+    let (refused, registered) = run(&one);
+    assert_eq!(
+        refused.unwrap_err(),
+        TableRefusal::Arm(BehaviourArmRefusal::Ledger(LedgerRefusal::DuplicateArm {
+            arm: 0xF800,
+            first: close.into(),
+            second: escalate.into()
+        }))
+    );
+    assert_eq!(registered, 0);
 }
 
 /// Case 1: Two consumers sharing the ticket concept register the same def into one
