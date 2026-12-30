@@ -56,9 +56,10 @@
 //! Two owners can resolve to one class, and only the consumer's class mapping
 //! says which. So that is checked where the mapping is known: a registration
 //! refuses two of its behaviours at one address before DT64 is called
-//! (`ogar_action_handler::dt64`), and the store refuses the second of two
-//! registrations as `BehaviourImmutable`. The canonical ledger stays unique in
-//! both columns.
+//! (`ogar_action_handler::dt64`). Of two registrations at one address the store
+//! refuses the second as `BehaviourImmutable` if its binding differs, and
+//! accepts an identical one as the same behaviour. The canonical ledger stays
+//! unique in both columns.
 //!
 //! # Each left half is an address space of its own
 //!
