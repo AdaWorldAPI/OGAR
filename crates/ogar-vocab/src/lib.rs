@@ -1406,6 +1406,91 @@ const CODEBOOK: &[(&str, u16)] = &[
     // table in OGAR: the consumer brings its own. 5+3 codebook pass: not run;
     // decided directly by the repository owner 2026-12-26.
     ("odoo_polyfill", 0x020F),
+    // Master data and records around commercial documents, for the Odoo
+    // models that hold records but had no concept (odoo-rs). Named for the
+    // thing and not for Odoo, so another ERP can place its own table here
+    // (SAP's payment terms, number ranges, company codes, ...). None of them
+    // is a second graph of an existing concept. 5+3 codebook pass: not run;
+    // approved by the repository owner 2026-12-30.
+    ("accounting_journal", 0x0210),
+    ("tax_group", 0x0211),
+    ("tax_distribution_line", 0x0212),
+    ("account_group", 0x0213),
+    ("account_tag", 0x0214),
+    ("fiscal_position", 0x0215),
+    ("fiscal_position_account", 0x0216),
+    ("payment_term", 0x0217),
+    ("payment_term_line", 0x0218),
+    ("payment_method", 0x0219),
+    ("payment_method_line", 0x021A),
+    ("partial_reconciliation", 0x021B),
+    ("full_reconciliation", 0x021C),
+    ("bank_statement", 0x021D),
+    ("bank_statement_line", 0x021E),
+    ("cash_rounding", 0x021F),
+    ("period_lock_exception", 0x0220),
+    ("analytic_account", 0x0221),
+    ("analytic_plan", 0x0222),
+    ("analytic_applicability", 0x0223),
+    ("analytic_distribution_rule", 0x0224),
+    ("operating_company", 0x0225),
+    ("bank_institution", 0x0226),
+    ("bank_account", 0x0227),
+    ("party_category", 0x0228),
+    ("trade_country", 0x0229),
+    ("trade_country_group", 0x022A),
+    ("trade_country_subdivision", 0x022B),
+    ("currency_rate", 0x022C),
+    ("business_language", 0x022D),
+    ("product_category", 0x022E),
+    ("supplier_price", 0x022F),
+    ("product_attribute_line", 0x0230),
+    ("product_attribute_value", 0x0231),
+    ("number_range", 0x0232),
+    ("number_range_interval", 0x0233),
+    ("decimal_precision", 0x0234),
+    ("postal_dispatch", 0x0235),
+    ("document_attachment", 0x0236),
+    ("document_message", 0x0237),
+    ("document_message_kind", 0x0238),
+    ("document_notification", 0x0239),
+    ("document_follower", 0x023A),
+    ("document_field_change", 0x023B),
+    ("document_activity", 0x023C),
+    ("message_template", 0x023D),
+    ("scheduled_message", 0x023E),
+    ("mail_alias", 0x023F),
+    ("mail_alias_domain", 0x0240),
+    // `0x02C0..`: tables that exist only because of how Odoo is built (its
+    // model registry, actions, views, wizards). Named `odoo_*`, apart from
+    // the generic run, which can grow up to `0x02BF`.
+    ("odoo_action", 0x02C0),
+    ("odoo_window_action", 0x02C1),
+    ("odoo_window_action_view", 0x02C2),
+    ("odoo_window_close_action", 0x02C3),
+    ("odoo_url_action", 0x02C4),
+    ("odoo_report_action", 0x02C5),
+    ("odoo_embedded_action", 0x02C6),
+    ("odoo_config_parameter", 0x02C7),
+    ("odoo_scheduled_job", 0x02C8),
+    ("odoo_scheduled_job_progress", 0x02C9),
+    ("odoo_model", 0x02CA),
+    ("odoo_model_access", 0x02CB),
+    ("odoo_external_id", 0x02CC),
+    ("odoo_model_field", 0x02CD),
+    ("odoo_model_field_selection", 0x02CE),
+    ("odoo_module", 0x02CF),
+    ("odoo_record_rule", 0x02D0),
+    ("odoo_view", 0x02D1),
+    ("odoo_chart_template", 0x02D2),
+    ("odoo_guest", 0x02D3),
+    ("odoo_move_reversal_wizard", 0x02D4),
+    ("odoo_move_send", 0x02D5),
+    ("odoo_move_send_batch_wizard", 0x02D6),
+    ("odoo_move_send_wizard", 0x02D7),
+    ("odoo_payment_register_wizard", 0x02D8),
+    ("odoo_payment_link_wizard", 0x02D9),
+    ("odoo_validate_move_wizard", 0x02DA),
     // ── 0x03XX — Ontology domain: ZERO vocabulary rows BY DESIGN ──
     // Public OBO biomedical reference ontologies (MONDO disease · HPO
     // phenotype · Uberon anatomy · PATO quality · RO relations). Same posture
@@ -1580,6 +1665,12 @@ const CODEBOOK: &[(&str, u16)] = &[
     // `ogar-secrets` broker to release a tenant credential for one run or one
     // schedule. Dual control: a workload grant alone releases nothing.
     ("credential_approval", 0x0B0B),
+    // A login and a login group kept by the business application itself
+    // (Odoo's `res.users` / `res.groups`). Not `directory_user` /
+    // `directory_group`: those are observed in AD or Entra and keyed by
+    // their object GUID.
+    ("application_user", 0x0B0C),
+    ("application_group", 0x0B0D),
     // ── 0x0CXX — Automation domain (the HIRO IT-automation stack) ──
     // One domain spanning the MARS structural CMDB (`ogit.MARS:` —
     // Application/Resource/Software/Machine, the A→R→S→M dependsOn backbone)
@@ -2373,6 +2464,208 @@ pub mod class_ids {
     /// the seat declares its own reading of the graphs it uses. OGAR holds no
     /// capability table for it; odoo-rs brings its own.
     pub const ODOO_POLYFILL: u16 = 0x020F;
+    /// `accounting_journal` (`0x0210`) — a book postings are entered in (sales, purchase, bank, cash, general). Odoo
+    /// `account.journal`.
+    pub const ACCOUNTING_JOURNAL: u16 = 0x0210;
+    /// `tax_group` (`0x0211`) — taxes shown together in a document's totals. Odoo
+    /// `account.tax.group`.
+    pub const TAX_GROUP: u16 = 0x0211;
+    /// `tax_distribution_line` (`0x0212`) — which share of a tax goes to which account and tax tag. Odoo
+    /// `account.tax.repartition.line`.
+    pub const TAX_DISTRIBUTION_LINE: u16 = 0x0212;
+    /// `account_group` (`0x0213`) — a heading of the chart of accounts, by code prefix. Odoo
+    /// `account.group`.
+    pub const ACCOUNT_GROUP: u16 = 0x0213;
+    /// `account_tag` (`0x0214`) — a label on accounts or tax lines that reports collect by. Odoo
+    /// `account.account.tag`.
+    pub const ACCOUNT_TAG: u16 = 0x0214;
+    /// `fiscal_position` (`0x0215`) — the tax and account treatment chosen for a trading partner. Odoo
+    /// `account.fiscal.position`.
+    pub const FISCAL_POSITION: u16 = 0x0215;
+    /// `fiscal_position_account` (`0x0216`) — one account replacement of a fiscal position. Odoo
+    /// `account.fiscal.position.account`.
+    pub const FISCAL_POSITION_ACCOUNT: u16 = 0x0216;
+    /// `payment_term` (`0x0217`) — when a document's amount is due. Odoo
+    /// `account.payment.term`.
+    pub const PAYMENT_TERM: u16 = 0x0217;
+    /// `payment_term_line` (`0x0218`) — one instalment of a payment term. Odoo
+    /// `account.payment.term.line`.
+    pub const PAYMENT_TERM_LINE: u16 = 0x0218;
+    /// `payment_method` (`0x0219`) — a way money is received or sent. Odoo
+    /// `account.payment.method`.
+    pub const PAYMENT_METHOD: u16 = 0x0219;
+    /// `payment_method_line` (`0x021A`) — a payment method offered on one journal. Odoo
+    /// `account.payment.method.line`.
+    pub const PAYMENT_METHOD_LINE: u16 = 0x021A;
+    /// `partial_reconciliation` (`0x021B`) — an amount matched between one debit and one credit line. Odoo
+    /// `account.partial.reconcile`.
+    pub const PARTIAL_RECONCILIATION: u16 = 0x021B;
+    /// `full_reconciliation` (`0x021C`) — the matchings that settle a set of lines completely. Odoo
+    /// `account.full.reconcile`.
+    pub const FULL_RECONCILIATION: u16 = 0x021C;
+    /// `bank_statement` (`0x021D`) — a bank or cash statement with opening and closing balance. Odoo
+    /// `account.bank.statement`.
+    pub const BANK_STATEMENT: u16 = 0x021D;
+    /// `bank_statement_line` (`0x021E`) — one transaction of a bank or cash statement. Odoo
+    /// `account.bank.statement.line`.
+    pub const BANK_STATEMENT_LINE: u16 = 0x021E;
+    /// `cash_rounding` (`0x021F`) — the smallest coin a document's total is rounded to. Odoo
+    /// `account.cash.rounding`.
+    pub const CASH_ROUNDING: u16 = 0x021F;
+    /// `period_lock_exception` (`0x0220`) — a time-limited exception to a closed accounting period. Odoo
+    /// `account.lock_exception`.
+    pub const PERIOD_LOCK_EXCEPTION: u16 = 0x0220;
+    /// `analytic_account` (`0x0221`) — a cost or revenue object postings are distributed to. Odoo
+    /// `account.analytic.account`.
+    pub const ANALYTIC_ACCOUNT: u16 = 0x0221;
+    /// `analytic_plan` (`0x0222`) — one axis of analytic accounting. Odoo
+    /// `account.analytic.plan`.
+    pub const ANALYTIC_PLAN: u16 = 0x0222;
+    /// `analytic_applicability` (`0x0223`) — where an analytic plan is optional or mandatory. Odoo
+    /// `account.analytic.applicability`.
+    pub const ANALYTIC_APPLICABILITY: u16 = 0x0223;
+    /// `analytic_distribution_rule` (`0x0224`) — a rule that proposes an analytic distribution. Odoo
+    /// `account.analytic.distribution.model`.
+    pub const ANALYTIC_DISTRIBUTION_RULE: u16 = 0x0224;
+    /// `operating_company` (`0x0225`) — a legal entity whose books are kept. Odoo
+    /// `res.company`.
+    pub const OPERATING_COMPANY: u16 = 0x0225;
+    /// `bank_institution` (`0x0226`) — a bank, with its BIC. Odoo
+    /// `res.bank`.
+    pub const BANK_INSTITUTION: u16 = 0x0226;
+    /// `bank_account` (`0x0227`) — a bank account of a party. Odoo
+    /// `res.partner.bank`.
+    pub const BANK_ACCOUNT: u16 = 0x0227;
+    /// `party_category` (`0x0228`) — a label on business partners. Odoo
+    /// `res.partner.category`.
+    pub const PARTY_CATEGORY: u16 = 0x0228;
+    /// `trade_country` (`0x0229`) — a country as addresses and taxes use it. Odoo
+    /// `res.country`.
+    pub const TRADE_COUNTRY: u16 = 0x0229;
+    /// `trade_country_group` (`0x022A`) — a group of countries, such as the EU. Odoo
+    /// `res.country.group`.
+    pub const TRADE_COUNTRY_GROUP: u16 = 0x022A;
+    /// `trade_country_subdivision` (`0x022B`) — a state, province or federal state of a country. Odoo
+    /// `res.country.state`.
+    pub const TRADE_COUNTRY_SUBDIVISION: u16 = 0x022B;
+    /// `currency_rate` (`0x022C`) — a currency's rate on one day. Odoo
+    /// `res.currency.rate`.
+    pub const CURRENCY_RATE: u16 = 0x022C;
+    /// `business_language` (`0x022D`) — a language with its number and date formats. Odoo
+    /// `res.lang`.
+    pub const BUSINESS_LANGUAGE: u16 = 0x022D;
+    /// `product_category` (`0x022E`) — a node of the product tree. Odoo
+    /// `product.category`.
+    pub const PRODUCT_CATEGORY: u16 = 0x022E;
+    /// `supplier_price` (`0x022F`) — a vendor's price and lead time for a product. Odoo
+    /// `product.supplierinfo`.
+    pub const SUPPLIER_PRICE: u16 = 0x022F;
+    /// `product_attribute_line` (`0x0230`) — an attribute a product varies by. Odoo
+    /// `product.template.attribute.line`.
+    pub const PRODUCT_ATTRIBUTE_LINE: u16 = 0x0230;
+    /// `product_attribute_value` (`0x0231`) — one value of an attribute on a product. Odoo
+    /// `product.template.attribute.value`.
+    pub const PRODUCT_ATTRIBUTE_VALUE: u16 = 0x0231;
+    /// `number_range` (`0x0232`) — a source of consecutive document numbers. Odoo
+    /// `ir.sequence`.
+    pub const NUMBER_RANGE: u16 = 0x0232;
+    /// `number_range_interval` (`0x0233`) — a number range's counter for one period. Odoo
+    /// `ir.sequence.date_range`.
+    pub const NUMBER_RANGE_INTERVAL: u16 = 0x0233;
+    /// `decimal_precision` (`0x0234`) — how many decimals a kind of amount keeps. Odoo
+    /// `decimal.precision`.
+    pub const DECIMAL_PRECISION: u16 = 0x0234;
+    /// `postal_dispatch` (`0x0235`) — a document handed to a postal service. Odoo
+    /// `snailmail.letter`.
+    pub const POSTAL_DISPATCH: u16 = 0x0235;
+    /// `document_attachment` (`0x0236`) — a file kept with a record. Odoo
+    /// `ir.attachment`.
+    pub const DOCUMENT_ATTACHMENT: u16 = 0x0236;
+    /// `document_message` (`0x0237`) — one message in a record's history. Odoo
+    /// `mail.message`.
+    pub const DOCUMENT_MESSAGE: u16 = 0x0237;
+    /// `document_message_kind` (`0x0238`) — the kind of a message, which followers subscribe to. Odoo
+    /// `mail.message.subtype`.
+    pub const DOCUMENT_MESSAGE_KIND: u16 = 0x0238;
+    /// `document_notification` (`0x0239`) — the delivery of one message to one recipient. Odoo
+    /// `mail.notification`.
+    pub const DOCUMENT_NOTIFICATION: u16 = 0x0239;
+    /// `document_follower` (`0x023A`) — a party that follows a record. Odoo
+    /// `mail.followers`.
+    pub const DOCUMENT_FOLLOWER: u16 = 0x023A;
+    /// `document_field_change` (`0x023B`) — the old and new value of one field, on a message. Odoo
+    /// `mail.tracking.value`.
+    pub const DOCUMENT_FIELD_CHANGE: u16 = 0x023B;
+    /// `document_activity` (`0x023C`) — something to be done on a record by a date. Odoo
+    /// `mail.activity`.
+    pub const DOCUMENT_ACTIVITY: u16 = 0x023C;
+    /// `message_template` (`0x023D`) — a text with placeholders that messages are made from. Odoo
+    /// `mail.template`.
+    pub const MESSAGE_TEMPLATE: u16 = 0x023D;
+    /// `scheduled_message` (`0x023E`) — a message to be sent later. Odoo
+    /// `mail.scheduled.message`.
+    pub const SCHEDULED_MESSAGE: u16 = 0x023E;
+    /// `mail_alias` (`0x023F`) — a mail address that creates or feeds records. Odoo
+    /// `mail.alias`.
+    pub const MAIL_ALIAS: u16 = 0x023F;
+    /// `mail_alias_domain` (`0x0240`) — the domain, bounce and catchall names of mail aliases. Odoo
+    /// `mail.alias.domain`.
+    pub const MAIL_ALIAS_DOMAIN: u16 = 0x0240;
+    /// `odoo_action` (`0x02C0`) — the base of Odoo's window, report and URL actions. Odoo
+    /// `ir.actions.actions`.
+    pub const ODOO_ACTION: u16 = 0x02C0;
+    /// `odoo_window_action` (`0x02C1`) — Odoo's `ir.actions.act_window`.
+    pub const ODOO_WINDOW_ACTION: u16 = 0x02C1;
+    /// `odoo_window_action_view` (`0x02C2`) — Odoo's `ir.actions.act_window.view`.
+    pub const ODOO_WINDOW_ACTION_VIEW: u16 = 0x02C2;
+    /// `odoo_window_close_action` (`0x02C3`) — Odoo's `ir.actions.act_window_close`.
+    pub const ODOO_WINDOW_CLOSE_ACTION: u16 = 0x02C3;
+    /// `odoo_url_action` (`0x02C4`) — Odoo's `ir.actions.act_url`.
+    pub const ODOO_URL_ACTION: u16 = 0x02C4;
+    /// `odoo_report_action` (`0x02C5`) — Odoo's `ir.actions.report`.
+    pub const ODOO_REPORT_ACTION: u16 = 0x02C5;
+    /// `odoo_embedded_action` (`0x02C6`) — Odoo's `ir.embedded.actions`.
+    pub const ODOO_EMBEDDED_ACTION: u16 = 0x02C6;
+    /// `odoo_config_parameter` (`0x02C7`) — Odoo's `ir.config_parameter`.
+    pub const ODOO_CONFIG_PARAMETER: u16 = 0x02C7;
+    /// `odoo_scheduled_job` (`0x02C8`) — Odoo's `ir.cron`.
+    pub const ODOO_SCHEDULED_JOB: u16 = 0x02C8;
+    /// `odoo_scheduled_job_progress` (`0x02C9`) — Odoo's `ir.cron.progress`.
+    pub const ODOO_SCHEDULED_JOB_PROGRESS: u16 = 0x02C9;
+    /// `odoo_model` (`0x02CA`) — Odoo's `ir.model`.
+    pub const ODOO_MODEL: u16 = 0x02CA;
+    /// `odoo_model_access` (`0x02CB`) — Odoo's `ir.model.access`.
+    pub const ODOO_MODEL_ACCESS: u16 = 0x02CB;
+    /// `odoo_external_id` (`0x02CC`) — Odoo's `ir.model.data`.
+    pub const ODOO_EXTERNAL_ID: u16 = 0x02CC;
+    /// `odoo_model_field` (`0x02CD`) — Odoo's `ir.model.fields`.
+    pub const ODOO_MODEL_FIELD: u16 = 0x02CD;
+    /// `odoo_model_field_selection` (`0x02CE`) — Odoo's `ir.model.fields.selection`.
+    pub const ODOO_MODEL_FIELD_SELECTION: u16 = 0x02CE;
+    /// `odoo_module` (`0x02CF`) — Odoo's `ir.module.module`.
+    pub const ODOO_MODULE: u16 = 0x02CF;
+    /// `odoo_record_rule` (`0x02D0`) — Odoo's `ir.rule`.
+    pub const ODOO_RECORD_RULE: u16 = 0x02D0;
+    /// `odoo_view` (`0x02D1`) — Odoo's `ir.ui.view`.
+    pub const ODOO_VIEW: u16 = 0x02D1;
+    /// `odoo_chart_template` (`0x02D2`) — Odoo's `account.chart.template`.
+    pub const ODOO_CHART_TEMPLATE: u16 = 0x02D2;
+    /// `odoo_guest` (`0x02D3`) — Odoo's `mail.guest`.
+    pub const ODOO_GUEST: u16 = 0x02D3;
+    /// `odoo_move_reversal_wizard` (`0x02D4`) — Odoo's `account.move.reversal`.
+    pub const ODOO_MOVE_REVERSAL_WIZARD: u16 = 0x02D4;
+    /// `odoo_move_send` (`0x02D5`) — Odoo's `account.move.send`.
+    pub const ODOO_MOVE_SEND: u16 = 0x02D5;
+    /// `odoo_move_send_batch_wizard` (`0x02D6`) — Odoo's `account.move.send.batch.wizard`.
+    pub const ODOO_MOVE_SEND_BATCH_WIZARD: u16 = 0x02D6;
+    /// `odoo_move_send_wizard` (`0x02D7`) — Odoo's `account.move.send.wizard`.
+    pub const ODOO_MOVE_SEND_WIZARD: u16 = 0x02D7;
+    /// `odoo_payment_register_wizard` (`0x02D8`) — Odoo's `account.payment.register`.
+    pub const ODOO_PAYMENT_REGISTER_WIZARD: u16 = 0x02D8;
+    /// `odoo_payment_link_wizard` (`0x02D9`) — Odoo's `payment.link.wizard`.
+    pub const ODOO_PAYMENT_LINK_WIZARD: u16 = 0x02D9;
+    /// `odoo_validate_move_wizard` (`0x02DA`) — Odoo's `validate.account.move`.
+    pub const ODOO_VALIDATE_MOVE_WIZARD: u16 = 0x02DA;
 
     // ── 0x04XX — Weather / Atmosphere domain ──
 
@@ -2590,6 +2883,12 @@ pub mod class_ids {
     /// `credential_approval` (`0x0B0B`) — one person's MFA-backed approval of a
     /// credential release for one run or one schedule (dual control).
     pub const CREDENTIAL_APPROVAL: u16 = 0x0B0B;
+    /// `application_user` (`0x0B0C`) — a login of a business application, kept in its own database. Odoo
+    /// `res.users`.
+    pub const APPLICATION_USER: u16 = 0x0B0C;
+    /// `application_group` (`0x0B0D`) — a group of application logins that rights are given to. Odoo
+    /// `res.groups`.
+    pub const APPLICATION_GROUP: u16 = 0x0B0D;
 
     // ── 0x0DXX — HR domain (employment / org / contracts) ──
 
@@ -2780,6 +3079,82 @@ pub mod class_ids {
         ("sap_polyfill", SAP_POLYFILL),
         ("commercial_document_ext", COMMERCIAL_DOCUMENT_EXT),
         ("odoo_polyfill", ODOO_POLYFILL),
+        ("accounting_journal", ACCOUNTING_JOURNAL),
+        ("tax_group", TAX_GROUP),
+        ("tax_distribution_line", TAX_DISTRIBUTION_LINE),
+        ("account_group", ACCOUNT_GROUP),
+        ("account_tag", ACCOUNT_TAG),
+        ("fiscal_position", FISCAL_POSITION),
+        ("fiscal_position_account", FISCAL_POSITION_ACCOUNT),
+        ("payment_term", PAYMENT_TERM),
+        ("payment_term_line", PAYMENT_TERM_LINE),
+        ("payment_method", PAYMENT_METHOD),
+        ("payment_method_line", PAYMENT_METHOD_LINE),
+        ("partial_reconciliation", PARTIAL_RECONCILIATION),
+        ("full_reconciliation", FULL_RECONCILIATION),
+        ("bank_statement", BANK_STATEMENT),
+        ("bank_statement_line", BANK_STATEMENT_LINE),
+        ("cash_rounding", CASH_ROUNDING),
+        ("period_lock_exception", PERIOD_LOCK_EXCEPTION),
+        ("analytic_account", ANALYTIC_ACCOUNT),
+        ("analytic_plan", ANALYTIC_PLAN),
+        ("analytic_applicability", ANALYTIC_APPLICABILITY),
+        ("analytic_distribution_rule", ANALYTIC_DISTRIBUTION_RULE),
+        ("operating_company", OPERATING_COMPANY),
+        ("bank_institution", BANK_INSTITUTION),
+        ("bank_account", BANK_ACCOUNT),
+        ("party_category", PARTY_CATEGORY),
+        ("trade_country", TRADE_COUNTRY),
+        ("trade_country_group", TRADE_COUNTRY_GROUP),
+        ("trade_country_subdivision", TRADE_COUNTRY_SUBDIVISION),
+        ("currency_rate", CURRENCY_RATE),
+        ("business_language", BUSINESS_LANGUAGE),
+        ("product_category", PRODUCT_CATEGORY),
+        ("supplier_price", SUPPLIER_PRICE),
+        ("product_attribute_line", PRODUCT_ATTRIBUTE_LINE),
+        ("product_attribute_value", PRODUCT_ATTRIBUTE_VALUE),
+        ("number_range", NUMBER_RANGE),
+        ("number_range_interval", NUMBER_RANGE_INTERVAL),
+        ("decimal_precision", DECIMAL_PRECISION),
+        ("postal_dispatch", POSTAL_DISPATCH),
+        ("document_attachment", DOCUMENT_ATTACHMENT),
+        ("document_message", DOCUMENT_MESSAGE),
+        ("document_message_kind", DOCUMENT_MESSAGE_KIND),
+        ("document_notification", DOCUMENT_NOTIFICATION),
+        ("document_follower", DOCUMENT_FOLLOWER),
+        ("document_field_change", DOCUMENT_FIELD_CHANGE),
+        ("document_activity", DOCUMENT_ACTIVITY),
+        ("message_template", MESSAGE_TEMPLATE),
+        ("scheduled_message", SCHEDULED_MESSAGE),
+        ("mail_alias", MAIL_ALIAS),
+        ("mail_alias_domain", MAIL_ALIAS_DOMAIN),
+        ("odoo_action", ODOO_ACTION),
+        ("odoo_window_action", ODOO_WINDOW_ACTION),
+        ("odoo_window_action_view", ODOO_WINDOW_ACTION_VIEW),
+        ("odoo_window_close_action", ODOO_WINDOW_CLOSE_ACTION),
+        ("odoo_url_action", ODOO_URL_ACTION),
+        ("odoo_report_action", ODOO_REPORT_ACTION),
+        ("odoo_embedded_action", ODOO_EMBEDDED_ACTION),
+        ("odoo_config_parameter", ODOO_CONFIG_PARAMETER),
+        ("odoo_scheduled_job", ODOO_SCHEDULED_JOB),
+        ("odoo_scheduled_job_progress", ODOO_SCHEDULED_JOB_PROGRESS),
+        ("odoo_model", ODOO_MODEL),
+        ("odoo_model_access", ODOO_MODEL_ACCESS),
+        ("odoo_external_id", ODOO_EXTERNAL_ID),
+        ("odoo_model_field", ODOO_MODEL_FIELD),
+        ("odoo_model_field_selection", ODOO_MODEL_FIELD_SELECTION),
+        ("odoo_module", ODOO_MODULE),
+        ("odoo_record_rule", ODOO_RECORD_RULE),
+        ("odoo_view", ODOO_VIEW),
+        ("odoo_chart_template", ODOO_CHART_TEMPLATE),
+        ("odoo_guest", ODOO_GUEST),
+        ("odoo_move_reversal_wizard", ODOO_MOVE_REVERSAL_WIZARD),
+        ("odoo_move_send", ODOO_MOVE_SEND),
+        ("odoo_move_send_batch_wizard", ODOO_MOVE_SEND_BATCH_WIZARD),
+        ("odoo_move_send_wizard", ODOO_MOVE_SEND_WIZARD),
+        ("odoo_payment_register_wizard", ODOO_PAYMENT_REGISTER_WIZARD),
+        ("odoo_payment_link_wizard", ODOO_PAYMENT_LINK_WIZARD),
+        ("odoo_validate_move_wizard", ODOO_VALIDATE_MOVE_WIZARD),
         // 0x04XX — Weather / Atmosphere
         ("weather_cell", WEATHER_CELL),
         ("weather_static_cell", WEATHER_STATIC_CELL),
@@ -2845,6 +3220,8 @@ pub mod class_ids {
         ("license_assignment", LICENSE_ASSIGNMENT),
         ("tenant_credential", TENANT_CREDENTIAL),
         ("credential_approval", CREDENTIAL_APPROVAL),
+        ("application_user", APPLICATION_USER),
+        ("application_group", APPLICATION_GROUP),
         // 0x0DXX — HR (employment / org / contracts; closes the final
         // 4-of-11 cross-axis gap from odoo-rs PR #14)
         ("hr_employee", HR_EMPLOYEE),
@@ -3746,6 +4123,82 @@ pub fn all_promoted_classes() -> Vec<Class> {
         sap_polyfill(),
         commercial_document_ext(),
         odoo_polyfill(),
+        accounting_journal(),
+        tax_group(),
+        tax_distribution_line(),
+        account_group(),
+        account_tag(),
+        fiscal_position(),
+        fiscal_position_account(),
+        payment_term(),
+        payment_term_line(),
+        payment_method(),
+        payment_method_line(),
+        partial_reconciliation(),
+        full_reconciliation(),
+        bank_statement(),
+        bank_statement_line(),
+        cash_rounding(),
+        period_lock_exception(),
+        analytic_account(),
+        analytic_plan(),
+        analytic_applicability(),
+        analytic_distribution_rule(),
+        operating_company(),
+        bank_institution(),
+        bank_account(),
+        party_category(),
+        trade_country(),
+        trade_country_group(),
+        trade_country_subdivision(),
+        currency_rate(),
+        business_language(),
+        product_category(),
+        supplier_price(),
+        product_attribute_line(),
+        product_attribute_value(),
+        number_range(),
+        number_range_interval(),
+        decimal_precision(),
+        postal_dispatch(),
+        document_attachment(),
+        document_message(),
+        document_message_kind(),
+        document_notification(),
+        document_follower(),
+        document_field_change(),
+        document_activity(),
+        message_template(),
+        scheduled_message(),
+        mail_alias(),
+        mail_alias_domain(),
+        odoo_action(),
+        odoo_window_action(),
+        odoo_window_action_view(),
+        odoo_window_close_action(),
+        odoo_url_action(),
+        odoo_report_action(),
+        odoo_embedded_action(),
+        odoo_config_parameter(),
+        odoo_scheduled_job(),
+        odoo_scheduled_job_progress(),
+        odoo_model(),
+        odoo_model_access(),
+        odoo_external_id(),
+        odoo_model_field(),
+        odoo_model_field_selection(),
+        odoo_module(),
+        odoo_record_rule(),
+        odoo_view(),
+        odoo_chart_template(),
+        odoo_guest(),
+        odoo_move_reversal_wizard(),
+        odoo_move_send(),
+        odoo_move_send_batch_wizard(),
+        odoo_move_send_wizard(),
+        odoo_payment_register_wizard(),
+        odoo_payment_link_wizard(),
+        odoo_validate_move_wizard(),
         // 0x07XX — OSINT arm: ZERO vocabulary rows BY DESIGN (operator
         // ruling 2026-07-02, corrects PR #145's hallucinated
         // `osint_system` / `osint_person` mints); no calls follow — OGAR
@@ -3814,6 +4267,8 @@ pub fn all_promoted_classes() -> Vec<Class> {
         license_assignment(),
         tenant_credential(),
         credential_approval(),
+        application_user(),
+        application_group(),
         // 0x0DXX — HR arm
         hr_employee(),
         hr_department(),
@@ -4812,6 +5267,397 @@ pub fn odoo_polyfill() -> Class {
     c.associations = Vec::new();
     c.attributes = Vec::new();
     c
+}
+
+/// A class that only names its concept: which fields sit in its graph is the
+/// consumer's codebook, not OGAR's.
+fn attribute_less(name: &str, concept: &str) -> Class {
+    let mut c = Class::new(name);
+    c.language = Language::Unknown;
+    c.canonical_concept = Some(concept.to_string());
+    c.associations = Vec::new();
+    c.attributes = Vec::new();
+    c
+}
+
+/// `accounting_journal` (`0x0210`), see [`class_ids::ACCOUNTING_JOURNAL`].
+pub fn accounting_journal() -> Class {
+    attribute_less("AccountingJournal", "accounting_journal")
+}
+
+/// `tax_group` (`0x0211`), see [`class_ids::TAX_GROUP`].
+pub fn tax_group() -> Class {
+    attribute_less("TaxGroup", "tax_group")
+}
+
+/// `tax_distribution_line` (`0x0212`), see [`class_ids::TAX_DISTRIBUTION_LINE`].
+pub fn tax_distribution_line() -> Class {
+    attribute_less("TaxDistributionLine", "tax_distribution_line")
+}
+
+/// `account_group` (`0x0213`), see [`class_ids::ACCOUNT_GROUP`].
+pub fn account_group() -> Class {
+    attribute_less("AccountGroup", "account_group")
+}
+
+/// `account_tag` (`0x0214`), see [`class_ids::ACCOUNT_TAG`].
+pub fn account_tag() -> Class {
+    attribute_less("AccountTag", "account_tag")
+}
+
+/// `fiscal_position` (`0x0215`), see [`class_ids::FISCAL_POSITION`].
+pub fn fiscal_position() -> Class {
+    attribute_less("FiscalPosition", "fiscal_position")
+}
+
+/// `fiscal_position_account` (`0x0216`), see [`class_ids::FISCAL_POSITION_ACCOUNT`].
+pub fn fiscal_position_account() -> Class {
+    attribute_less("FiscalPositionAccount", "fiscal_position_account")
+}
+
+/// `payment_term` (`0x0217`), see [`class_ids::PAYMENT_TERM`].
+pub fn payment_term() -> Class {
+    attribute_less("PaymentTerm", "payment_term")
+}
+
+/// `payment_term_line` (`0x0218`), see [`class_ids::PAYMENT_TERM_LINE`].
+pub fn payment_term_line() -> Class {
+    attribute_less("PaymentTermLine", "payment_term_line")
+}
+
+/// `payment_method` (`0x0219`), see [`class_ids::PAYMENT_METHOD`].
+pub fn payment_method() -> Class {
+    attribute_less("PaymentMethod", "payment_method")
+}
+
+/// `payment_method_line` (`0x021A`), see [`class_ids::PAYMENT_METHOD_LINE`].
+pub fn payment_method_line() -> Class {
+    attribute_less("PaymentMethodLine", "payment_method_line")
+}
+
+/// `partial_reconciliation` (`0x021B`), see [`class_ids::PARTIAL_RECONCILIATION`].
+pub fn partial_reconciliation() -> Class {
+    attribute_less("PartialReconciliation", "partial_reconciliation")
+}
+
+/// `full_reconciliation` (`0x021C`), see [`class_ids::FULL_RECONCILIATION`].
+pub fn full_reconciliation() -> Class {
+    attribute_less("FullReconciliation", "full_reconciliation")
+}
+
+/// `bank_statement` (`0x021D`), see [`class_ids::BANK_STATEMENT`].
+pub fn bank_statement() -> Class {
+    attribute_less("BankStatement", "bank_statement")
+}
+
+/// `bank_statement_line` (`0x021E`), see [`class_ids::BANK_STATEMENT_LINE`].
+pub fn bank_statement_line() -> Class {
+    attribute_less("BankStatementLine", "bank_statement_line")
+}
+
+/// `cash_rounding` (`0x021F`), see [`class_ids::CASH_ROUNDING`].
+pub fn cash_rounding() -> Class {
+    attribute_less("CashRounding", "cash_rounding")
+}
+
+/// `period_lock_exception` (`0x0220`), see [`class_ids::PERIOD_LOCK_EXCEPTION`].
+pub fn period_lock_exception() -> Class {
+    attribute_less("PeriodLockException", "period_lock_exception")
+}
+
+/// `analytic_account` (`0x0221`), see [`class_ids::ANALYTIC_ACCOUNT`].
+pub fn analytic_account() -> Class {
+    attribute_less("AnalyticAccount", "analytic_account")
+}
+
+/// `analytic_plan` (`0x0222`), see [`class_ids::ANALYTIC_PLAN`].
+pub fn analytic_plan() -> Class {
+    attribute_less("AnalyticPlan", "analytic_plan")
+}
+
+/// `analytic_applicability` (`0x0223`), see [`class_ids::ANALYTIC_APPLICABILITY`].
+pub fn analytic_applicability() -> Class {
+    attribute_less("AnalyticApplicability", "analytic_applicability")
+}
+
+/// `analytic_distribution_rule` (`0x0224`), see [`class_ids::ANALYTIC_DISTRIBUTION_RULE`].
+pub fn analytic_distribution_rule() -> Class {
+    attribute_less("AnalyticDistributionRule", "analytic_distribution_rule")
+}
+
+/// `operating_company` (`0x0225`), see [`class_ids::OPERATING_COMPANY`].
+pub fn operating_company() -> Class {
+    attribute_less("OperatingCompany", "operating_company")
+}
+
+/// `bank_institution` (`0x0226`), see [`class_ids::BANK_INSTITUTION`].
+pub fn bank_institution() -> Class {
+    attribute_less("BankInstitution", "bank_institution")
+}
+
+/// `bank_account` (`0x0227`), see [`class_ids::BANK_ACCOUNT`].
+pub fn bank_account() -> Class {
+    attribute_less("BankAccount", "bank_account")
+}
+
+/// `party_category` (`0x0228`), see [`class_ids::PARTY_CATEGORY`].
+pub fn party_category() -> Class {
+    attribute_less("PartyCategory", "party_category")
+}
+
+/// `trade_country` (`0x0229`), see [`class_ids::TRADE_COUNTRY`].
+pub fn trade_country() -> Class {
+    attribute_less("TradeCountry", "trade_country")
+}
+
+/// `trade_country_group` (`0x022A`), see [`class_ids::TRADE_COUNTRY_GROUP`].
+pub fn trade_country_group() -> Class {
+    attribute_less("TradeCountryGroup", "trade_country_group")
+}
+
+/// `trade_country_subdivision` (`0x022B`), see [`class_ids::TRADE_COUNTRY_SUBDIVISION`].
+pub fn trade_country_subdivision() -> Class {
+    attribute_less("TradeCountrySubdivision", "trade_country_subdivision")
+}
+
+/// `currency_rate` (`0x022C`), see [`class_ids::CURRENCY_RATE`].
+pub fn currency_rate() -> Class {
+    attribute_less("CurrencyRate", "currency_rate")
+}
+
+/// `business_language` (`0x022D`), see [`class_ids::BUSINESS_LANGUAGE`].
+pub fn business_language() -> Class {
+    attribute_less("BusinessLanguage", "business_language")
+}
+
+/// `product_category` (`0x022E`), see [`class_ids::PRODUCT_CATEGORY`].
+pub fn product_category() -> Class {
+    attribute_less("ProductCategory", "product_category")
+}
+
+/// `supplier_price` (`0x022F`), see [`class_ids::SUPPLIER_PRICE`].
+pub fn supplier_price() -> Class {
+    attribute_less("SupplierPrice", "supplier_price")
+}
+
+/// `product_attribute_line` (`0x0230`), see [`class_ids::PRODUCT_ATTRIBUTE_LINE`].
+pub fn product_attribute_line() -> Class {
+    attribute_less("ProductAttributeLine", "product_attribute_line")
+}
+
+/// `product_attribute_value` (`0x0231`), see [`class_ids::PRODUCT_ATTRIBUTE_VALUE`].
+pub fn product_attribute_value() -> Class {
+    attribute_less("ProductAttributeValue", "product_attribute_value")
+}
+
+/// `number_range` (`0x0232`), see [`class_ids::NUMBER_RANGE`].
+pub fn number_range() -> Class {
+    attribute_less("NumberRange", "number_range")
+}
+
+/// `number_range_interval` (`0x0233`), see [`class_ids::NUMBER_RANGE_INTERVAL`].
+pub fn number_range_interval() -> Class {
+    attribute_less("NumberRangeInterval", "number_range_interval")
+}
+
+/// `decimal_precision` (`0x0234`), see [`class_ids::DECIMAL_PRECISION`].
+pub fn decimal_precision() -> Class {
+    attribute_less("DecimalPrecision", "decimal_precision")
+}
+
+/// `postal_dispatch` (`0x0235`), see [`class_ids::POSTAL_DISPATCH`].
+pub fn postal_dispatch() -> Class {
+    attribute_less("PostalDispatch", "postal_dispatch")
+}
+
+/// `document_attachment` (`0x0236`), see [`class_ids::DOCUMENT_ATTACHMENT`].
+pub fn document_attachment() -> Class {
+    attribute_less("DocumentAttachment", "document_attachment")
+}
+
+/// `document_message` (`0x0237`), see [`class_ids::DOCUMENT_MESSAGE`].
+pub fn document_message() -> Class {
+    attribute_less("DocumentMessage", "document_message")
+}
+
+/// `document_message_kind` (`0x0238`), see [`class_ids::DOCUMENT_MESSAGE_KIND`].
+pub fn document_message_kind() -> Class {
+    attribute_less("DocumentMessageKind", "document_message_kind")
+}
+
+/// `document_notification` (`0x0239`), see [`class_ids::DOCUMENT_NOTIFICATION`].
+pub fn document_notification() -> Class {
+    attribute_less("DocumentNotification", "document_notification")
+}
+
+/// `document_follower` (`0x023A`), see [`class_ids::DOCUMENT_FOLLOWER`].
+pub fn document_follower() -> Class {
+    attribute_less("DocumentFollower", "document_follower")
+}
+
+/// `document_field_change` (`0x023B`), see [`class_ids::DOCUMENT_FIELD_CHANGE`].
+pub fn document_field_change() -> Class {
+    attribute_less("DocumentFieldChange", "document_field_change")
+}
+
+/// `document_activity` (`0x023C`), see [`class_ids::DOCUMENT_ACTIVITY`].
+pub fn document_activity() -> Class {
+    attribute_less("DocumentActivity", "document_activity")
+}
+
+/// `message_template` (`0x023D`), see [`class_ids::MESSAGE_TEMPLATE`].
+pub fn message_template() -> Class {
+    attribute_less("MessageTemplate", "message_template")
+}
+
+/// `scheduled_message` (`0x023E`), see [`class_ids::SCHEDULED_MESSAGE`].
+pub fn scheduled_message() -> Class {
+    attribute_less("ScheduledMessage", "scheduled_message")
+}
+
+/// `mail_alias` (`0x023F`), see [`class_ids::MAIL_ALIAS`].
+pub fn mail_alias() -> Class {
+    attribute_less("MailAlias", "mail_alias")
+}
+
+/// `mail_alias_domain` (`0x0240`), see [`class_ids::MAIL_ALIAS_DOMAIN`].
+pub fn mail_alias_domain() -> Class {
+    attribute_less("MailAliasDomain", "mail_alias_domain")
+}
+
+/// `odoo_action` (`0x02C0`), see [`class_ids::ODOO_ACTION`].
+pub fn odoo_action() -> Class {
+    attribute_less("OdooAction", "odoo_action")
+}
+
+/// `odoo_window_action` (`0x02C1`), see [`class_ids::ODOO_WINDOW_ACTION`].
+pub fn odoo_window_action() -> Class {
+    attribute_less("OdooWindowAction", "odoo_window_action")
+}
+
+/// `odoo_window_action_view` (`0x02C2`), see [`class_ids::ODOO_WINDOW_ACTION_VIEW`].
+pub fn odoo_window_action_view() -> Class {
+    attribute_less("OdooWindowActionView", "odoo_window_action_view")
+}
+
+/// `odoo_window_close_action` (`0x02C3`), see [`class_ids::ODOO_WINDOW_CLOSE_ACTION`].
+pub fn odoo_window_close_action() -> Class {
+    attribute_less("OdooWindowCloseAction", "odoo_window_close_action")
+}
+
+/// `odoo_url_action` (`0x02C4`), see [`class_ids::ODOO_URL_ACTION`].
+pub fn odoo_url_action() -> Class {
+    attribute_less("OdooUrlAction", "odoo_url_action")
+}
+
+/// `odoo_report_action` (`0x02C5`), see [`class_ids::ODOO_REPORT_ACTION`].
+pub fn odoo_report_action() -> Class {
+    attribute_less("OdooReportAction", "odoo_report_action")
+}
+
+/// `odoo_embedded_action` (`0x02C6`), see [`class_ids::ODOO_EMBEDDED_ACTION`].
+pub fn odoo_embedded_action() -> Class {
+    attribute_less("OdooEmbeddedAction", "odoo_embedded_action")
+}
+
+/// `odoo_config_parameter` (`0x02C7`), see [`class_ids::ODOO_CONFIG_PARAMETER`].
+pub fn odoo_config_parameter() -> Class {
+    attribute_less("OdooConfigParameter", "odoo_config_parameter")
+}
+
+/// `odoo_scheduled_job` (`0x02C8`), see [`class_ids::ODOO_SCHEDULED_JOB`].
+pub fn odoo_scheduled_job() -> Class {
+    attribute_less("OdooScheduledJob", "odoo_scheduled_job")
+}
+
+/// `odoo_scheduled_job_progress` (`0x02C9`), see [`class_ids::ODOO_SCHEDULED_JOB_PROGRESS`].
+pub fn odoo_scheduled_job_progress() -> Class {
+    attribute_less("OdooScheduledJobProgress", "odoo_scheduled_job_progress")
+}
+
+/// `odoo_model` (`0x02CA`), see [`class_ids::ODOO_MODEL`].
+pub fn odoo_model() -> Class {
+    attribute_less("OdooModel", "odoo_model")
+}
+
+/// `odoo_model_access` (`0x02CB`), see [`class_ids::ODOO_MODEL_ACCESS`].
+pub fn odoo_model_access() -> Class {
+    attribute_less("OdooModelAccess", "odoo_model_access")
+}
+
+/// `odoo_external_id` (`0x02CC`), see [`class_ids::ODOO_EXTERNAL_ID`].
+pub fn odoo_external_id() -> Class {
+    attribute_less("OdooExternalId", "odoo_external_id")
+}
+
+/// `odoo_model_field` (`0x02CD`), see [`class_ids::ODOO_MODEL_FIELD`].
+pub fn odoo_model_field() -> Class {
+    attribute_less("OdooModelField", "odoo_model_field")
+}
+
+/// `odoo_model_field_selection` (`0x02CE`), see [`class_ids::ODOO_MODEL_FIELD_SELECTION`].
+pub fn odoo_model_field_selection() -> Class {
+    attribute_less("OdooModelFieldSelection", "odoo_model_field_selection")
+}
+
+/// `odoo_module` (`0x02CF`), see [`class_ids::ODOO_MODULE`].
+pub fn odoo_module() -> Class {
+    attribute_less("OdooModule", "odoo_module")
+}
+
+/// `odoo_record_rule` (`0x02D0`), see [`class_ids::ODOO_RECORD_RULE`].
+pub fn odoo_record_rule() -> Class {
+    attribute_less("OdooRecordRule", "odoo_record_rule")
+}
+
+/// `odoo_view` (`0x02D1`), see [`class_ids::ODOO_VIEW`].
+pub fn odoo_view() -> Class {
+    attribute_less("OdooView", "odoo_view")
+}
+
+/// `odoo_chart_template` (`0x02D2`), see [`class_ids::ODOO_CHART_TEMPLATE`].
+pub fn odoo_chart_template() -> Class {
+    attribute_less("OdooChartTemplate", "odoo_chart_template")
+}
+
+/// `odoo_guest` (`0x02D3`), see [`class_ids::ODOO_GUEST`].
+pub fn odoo_guest() -> Class {
+    attribute_less("OdooGuest", "odoo_guest")
+}
+
+/// `odoo_move_reversal_wizard` (`0x02D4`), see [`class_ids::ODOO_MOVE_REVERSAL_WIZARD`].
+pub fn odoo_move_reversal_wizard() -> Class {
+    attribute_less("OdooMoveReversalWizard", "odoo_move_reversal_wizard")
+}
+
+/// `odoo_move_send` (`0x02D5`), see [`class_ids::ODOO_MOVE_SEND`].
+pub fn odoo_move_send() -> Class {
+    attribute_less("OdooMoveSend", "odoo_move_send")
+}
+
+/// `odoo_move_send_batch_wizard` (`0x02D6`), see [`class_ids::ODOO_MOVE_SEND_BATCH_WIZARD`].
+pub fn odoo_move_send_batch_wizard() -> Class {
+    attribute_less("OdooMoveSendBatchWizard", "odoo_move_send_batch_wizard")
+}
+
+/// `odoo_move_send_wizard` (`0x02D7`), see [`class_ids::ODOO_MOVE_SEND_WIZARD`].
+pub fn odoo_move_send_wizard() -> Class {
+    attribute_less("OdooMoveSendWizard", "odoo_move_send_wizard")
+}
+
+/// `odoo_payment_register_wizard` (`0x02D8`), see [`class_ids::ODOO_PAYMENT_REGISTER_WIZARD`].
+pub fn odoo_payment_register_wizard() -> Class {
+    attribute_less("OdooPaymentRegisterWizard", "odoo_payment_register_wizard")
+}
+
+/// `odoo_payment_link_wizard` (`0x02D9`), see [`class_ids::ODOO_PAYMENT_LINK_WIZARD`].
+pub fn odoo_payment_link_wizard() -> Class {
+    attribute_less("OdooPaymentLinkWizard", "odoo_payment_link_wizard")
+}
+
+/// `odoo_validate_move_wizard` (`0x02DA`), see [`class_ids::ODOO_VALIDATE_MOVE_WIZARD`].
+pub fn odoo_validate_move_wizard() -> Class {
+    attribute_less("OdooValidateMoveWizard", "odoo_validate_move_wizard")
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -5841,6 +6687,16 @@ pub fn credential_approval() -> Class {
     c.language = Language::Unknown;
     c.canonical_concept = Some("credential_approval".to_string());
     c
+}
+
+/// `application_user` (`0x0B0C`), see [`class_ids::APPLICATION_USER`].
+pub fn application_user() -> Class {
+    attribute_less("ApplicationUser", "application_user")
+}
+
+/// `application_group` (`0x0B0D`), see [`class_ids::APPLICATION_GROUP`].
+pub fn application_group() -> Class {
+    attribute_less("ApplicationGroup", "application_group")
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -6934,6 +7790,82 @@ mod tests {
             "sap_polyfill",
             "commercial_document_ext",
             "odoo_polyfill",
+            "accounting_journal",
+            "tax_group",
+            "tax_distribution_line",
+            "account_group",
+            "account_tag",
+            "fiscal_position",
+            "fiscal_position_account",
+            "payment_term",
+            "payment_term_line",
+            "payment_method",
+            "payment_method_line",
+            "partial_reconciliation",
+            "full_reconciliation",
+            "bank_statement",
+            "bank_statement_line",
+            "cash_rounding",
+            "period_lock_exception",
+            "analytic_account",
+            "analytic_plan",
+            "analytic_applicability",
+            "analytic_distribution_rule",
+            "operating_company",
+            "bank_institution",
+            "bank_account",
+            "party_category",
+            "trade_country",
+            "trade_country_group",
+            "trade_country_subdivision",
+            "currency_rate",
+            "business_language",
+            "product_category",
+            "supplier_price",
+            "product_attribute_line",
+            "product_attribute_value",
+            "number_range",
+            "number_range_interval",
+            "decimal_precision",
+            "postal_dispatch",
+            "document_attachment",
+            "document_message",
+            "document_message_kind",
+            "document_notification",
+            "document_follower",
+            "document_field_change",
+            "document_activity",
+            "message_template",
+            "scheduled_message",
+            "mail_alias",
+            "mail_alias_domain",
+            "odoo_action",
+            "odoo_window_action",
+            "odoo_window_action_view",
+            "odoo_window_close_action",
+            "odoo_url_action",
+            "odoo_report_action",
+            "odoo_embedded_action",
+            "odoo_config_parameter",
+            "odoo_scheduled_job",
+            "odoo_scheduled_job_progress",
+            "odoo_model",
+            "odoo_model_access",
+            "odoo_external_id",
+            "odoo_model_field",
+            "odoo_model_field_selection",
+            "odoo_module",
+            "odoo_record_rule",
+            "odoo_view",
+            "odoo_chart_template",
+            "odoo_guest",
+            "odoo_move_reversal_wizard",
+            "odoo_move_send",
+            "odoo_move_send_batch_wizard",
+            "odoo_move_send_wizard",
+            "odoo_payment_register_wizard",
+            "odoo_payment_link_wizard",
+            "odoo_validate_move_wizard",
         ] {
             let id = canonical_concept_id(commerce_concept)
                 .unwrap_or_else(|| panic!("{commerce_concept} missing from codebook"));
@@ -7108,6 +8040,8 @@ mod tests {
             ("license_assignment", 0x0B09),
             ("tenant_credential", 0x0B0A),
             ("credential_approval", 0x0B0B),
+            ("application_user", 0x0B0C),
+            ("application_group", 0x0B0D),
         ] {
             assert_eq!(
                 canonical_concept_id(concept),
@@ -7117,9 +8051,9 @@ mod tests {
             assert_eq!(canonical_concept_domain(id), ConceptDomain::Auth);
         }
         // The four preminted profiles, `email`, the four directory
-        // concepts, `tenant_credential` and `credential_approval` are the
-        // Auth block today.
-        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 11);
+        // concepts, `tenant_credential`, `credential_approval` and the two
+        // application-login concepts are the Auth block today.
+        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 13);
     }
 
     #[test]
@@ -7268,10 +8202,10 @@ mod tests {
         );
         assert_eq!(concepts_in_domain(ConceptDomain::HR).count(), 4);
         assert_eq!(concepts_in_domain(ConceptDomain::Crm).count(), 15);
-        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 15);
+        assert_eq!(concepts_in_domain(ConceptDomain::Commerce).count(), 91);
         assert_eq!(concepts_in_domain(ConceptDomain::ProjectMgmt).count(), 26);
         assert_eq!(concepts_in_domain(ConceptDomain::Anatomy).count(), 5);
-        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 11);
+        assert_eq!(concepts_in_domain(ConceptDomain::Auth).count(), 13);
         assert_eq!(concepts_in_domain(ConceptDomain::Automation).count(), 9);
         // Every yielded Automation id really is in-domain (0x0CXX).
         let automation: Vec<&str> = concepts_in_domain(ConceptDomain::Automation)
