@@ -547,6 +547,135 @@ pub const ODOO_ALIASES: &[(&str, u16)] = &[
     // See `billable_work_entry`'s doc: "OpenProject TimeEntry, Redmine
     // TimeEntry, Odoo account.analytic.line all converge here."
     ("account.analytic.line", class_ids::BILLABLE_WORK_ENTRY),
+    // Records around the documents, one concept per model.
+    ("account.journal", class_ids::ACCOUNTING_JOURNAL),
+    ("account.tax.group", class_ids::TAX_GROUP),
+    (
+        "account.tax.repartition.line",
+        class_ids::TAX_DISTRIBUTION_LINE,
+    ),
+    ("account.group", class_ids::ACCOUNT_GROUP),
+    ("account.account.tag", class_ids::ACCOUNT_TAG),
+    ("account.fiscal.position", class_ids::FISCAL_POSITION),
+    (
+        "account.fiscal.position.account",
+        class_ids::FISCAL_POSITION_ACCOUNT,
+    ),
+    ("account.payment.term", class_ids::PAYMENT_TERM),
+    ("account.payment.term.line", class_ids::PAYMENT_TERM_LINE),
+    ("account.payment.method", class_ids::PAYMENT_METHOD),
+    (
+        "account.payment.method.line",
+        class_ids::PAYMENT_METHOD_LINE,
+    ),
+    (
+        "account.partial.reconcile",
+        class_ids::PARTIAL_RECONCILIATION,
+    ),
+    ("account.full.reconcile", class_ids::FULL_RECONCILIATION),
+    ("account.bank.statement", class_ids::BANK_STATEMENT),
+    (
+        "account.bank.statement.line",
+        class_ids::BANK_STATEMENT_LINE,
+    ),
+    ("account.cash.rounding", class_ids::CASH_ROUNDING),
+    ("account.lock_exception", class_ids::PERIOD_LOCK_EXCEPTION),
+    ("account.analytic.account", class_ids::ANALYTIC_ACCOUNT),
+    ("account.analytic.plan", class_ids::ANALYTIC_PLAN),
+    (
+        "account.analytic.applicability",
+        class_ids::ANALYTIC_APPLICABILITY,
+    ),
+    (
+        "account.analytic.distribution.model",
+        class_ids::ANALYTIC_DISTRIBUTION_RULE,
+    ),
+    ("res.company", class_ids::OPERATING_COMPANY),
+    ("res.bank", class_ids::BANK_INSTITUTION),
+    ("res.partner.bank", class_ids::BANK_ACCOUNT),
+    ("res.partner.category", class_ids::PARTY_CATEGORY),
+    ("res.country", class_ids::TRADE_COUNTRY),
+    ("res.country.group", class_ids::TRADE_COUNTRY_GROUP),
+    ("res.country.state", class_ids::TRADE_COUNTRY_SUBDIVISION),
+    ("res.currency.rate", class_ids::CURRENCY_RATE),
+    ("res.lang", class_ids::BUSINESS_LANGUAGE),
+    ("product.category", class_ids::PRODUCT_CATEGORY),
+    ("product.supplierinfo", class_ids::SUPPLIER_PRICE),
+    (
+        "product.template.attribute.line",
+        class_ids::PRODUCT_ATTRIBUTE_LINE,
+    ),
+    (
+        "product.template.attribute.value",
+        class_ids::PRODUCT_ATTRIBUTE_VALUE,
+    ),
+    ("ir.sequence", class_ids::NUMBER_RANGE),
+    ("ir.sequence.date_range", class_ids::NUMBER_RANGE_INTERVAL),
+    ("decimal.precision", class_ids::DECIMAL_PRECISION),
+    ("snailmail.letter", class_ids::POSTAL_DISPATCH),
+    ("ir.attachment", class_ids::DOCUMENT_ATTACHMENT),
+    ("mail.message", class_ids::DOCUMENT_MESSAGE),
+    ("mail.message.subtype", class_ids::DOCUMENT_MESSAGE_KIND),
+    ("mail.notification", class_ids::DOCUMENT_NOTIFICATION),
+    ("mail.followers", class_ids::DOCUMENT_FOLLOWER),
+    ("mail.tracking.value", class_ids::DOCUMENT_FIELD_CHANGE),
+    ("mail.activity", class_ids::DOCUMENT_ACTIVITY),
+    ("mail.template", class_ids::MESSAGE_TEMPLATE),
+    ("mail.scheduled.message", class_ids::SCHEDULED_MESSAGE),
+    ("mail.alias", class_ids::MAIL_ALIAS),
+    ("mail.alias.domain", class_ids::MAIL_ALIAS_DOMAIN),
+    // Tables of Odoo's own machinery and its wizards (`0x02C0..`).
+    ("ir.actions.actions", class_ids::ODOO_ACTION),
+    ("ir.actions.act_window", class_ids::ODOO_WINDOW_ACTION),
+    (
+        "ir.actions.act_window.view",
+        class_ids::ODOO_WINDOW_ACTION_VIEW,
+    ),
+    (
+        "ir.actions.act_window_close",
+        class_ids::ODOO_WINDOW_CLOSE_ACTION,
+    ),
+    ("ir.actions.act_url", class_ids::ODOO_URL_ACTION),
+    ("ir.actions.report", class_ids::ODOO_REPORT_ACTION),
+    ("ir.embedded.actions", class_ids::ODOO_EMBEDDED_ACTION),
+    ("ir.config_parameter", class_ids::ODOO_CONFIG_PARAMETER),
+    ("ir.cron", class_ids::ODOO_SCHEDULED_JOB),
+    ("ir.cron.progress", class_ids::ODOO_SCHEDULED_JOB_PROGRESS),
+    ("ir.model", class_ids::ODOO_MODEL),
+    ("ir.model.access", class_ids::ODOO_MODEL_ACCESS),
+    ("ir.model.data", class_ids::ODOO_EXTERNAL_ID),
+    ("ir.model.fields", class_ids::ODOO_MODEL_FIELD),
+    (
+        "ir.model.fields.selection",
+        class_ids::ODOO_MODEL_FIELD_SELECTION,
+    ),
+    ("ir.module.module", class_ids::ODOO_MODULE),
+    ("ir.rule", class_ids::ODOO_RECORD_RULE),
+    ("ir.ui.view", class_ids::ODOO_VIEW),
+    ("account.chart.template", class_ids::ODOO_CHART_TEMPLATE),
+    ("mail.guest", class_ids::ODOO_GUEST),
+    (
+        "account.move.reversal",
+        class_ids::ODOO_MOVE_REVERSAL_WIZARD,
+    ),
+    ("account.move.send", class_ids::ODOO_MOVE_SEND),
+    (
+        "account.move.send.batch.wizard",
+        class_ids::ODOO_MOVE_SEND_BATCH_WIZARD,
+    ),
+    ("account.move.send.wizard", class_ids::ODOO_MOVE_SEND_WIZARD),
+    (
+        "account.payment.register",
+        class_ids::ODOO_PAYMENT_REGISTER_WIZARD,
+    ),
+    ("payment.link.wizard", class_ids::ODOO_PAYMENT_LINK_WIZARD),
+    (
+        "validate.account.move",
+        class_ids::ODOO_VALIDATE_MOVE_WIZARD,
+    ),
+    // Logins of the application (IAM, 0x0BXX).
+    ("res.users", class_ids::APPLICATION_USER),
+    ("res.groups", class_ids::APPLICATION_GROUP),
 ];
 
 // ── OpenStreetMap port ──────────────────────────────────────────────
@@ -1322,13 +1451,17 @@ mod tests {
     fn odoo_commerce_models_resolve_into_the_commerce_domain() {
         use crate::{ConceptDomain, canonical_concept_domain};
         // Every commerce-arm alias lands in the Commerce (0x02XX) domain.
-        // Two deliberate exceptions: `account.analytic.line` is the cross-arm
-        // bridge into the project domain, and the `hr.*` cluster lives in
-        // the HR domain (0x0DXX) — both are asserted in their own tests
+        // Three deliberate exceptions: `account.analytic.line` is the cross-arm
+        // bridge into the project domain, `res.users` / `res.groups` are
+        // logins in the IAM domain (0x0BXX), and the `hr.*` cluster lives in
+        // the HR domain (0x0DXX) — the first and the last are asserted in their own tests
         // (`account_analytic_line_resolves_into_the_project_domain` /
         // `odoo_hr_models_resolve_into_the_hr_domain`).
         for &(name, _) in OdooPort::aliases() {
-            if name == "account.analytic.line" || name.starts_with("hr.") {
+            if name == "account.analytic.line"
+                || name.starts_with("hr.")
+                || matches!(name, "res.users" | "res.groups")
+            {
                 continue;
             }
             let id = OdooPort::class_id(name).unwrap_or_else(|| panic!("`{name}` must resolve"));
@@ -1391,17 +1524,19 @@ mod tests {
         // master-record aliases + 3 ProductCatalog cluster aliases + 4 HR cluster aliases (product.template, product.product,
         // account.account, account.account.template — Phase-3 mints per
         // odoo-rs PR #14 + #16) + 1 cross-arm bridge
-        // (account.analytic.line → billable_work_entry). Re-count on drift.
+        // (account.analytic.line → billable_work_entry) + 49 records around
+        // the documents + 27 tables of Odoo's own + 2 login concepts.
+        // Re-count on drift.
         assert_eq!(
             OdooPort::aliases().len(),
-            20,
+            98,
             "Odoo alias count drift — re-count the ODOO_ALIASES table",
         );
     }
 
     #[test]
     fn odoo_unknown_model_names_resolve_to_none() {
-        assert_eq!(OdooPort::class_id("ir.cron"), None);
+        assert_eq!(OdooPort::class_id("ir.autovacuum"), None);
         assert_eq!(OdooPort::class_id("WorkPackage"), None);
         assert_eq!(OdooPort::class_id(""), None);
     }
