@@ -4,7 +4,9 @@
 //! one method at a behaviour classid. Its LEFT 16 bits are the class it applies
 //! on, as the registering consumer names it; its RIGHT 16 bits are the
 //! behaviour's **arm**, in [`ARM_FIRST`]`..=`[`ARM_LAST`] (`0xF001..=0xFFFF`;
-//! `0xF000` is the class's polyfill lens and is never assigned). The arm is the
+//! `0xF000` is the class's polyfill lens and is never assigned). The address is
+//! both halves, so one arm on two classes is two behaviours. The arm of a
+//! behaviour is the
 //! same whichever consumer registers the behaviour and never changes once
 //! assigned.
 //!
@@ -38,14 +40,38 @@
 //!   ([`LedgerRefusal::ReusesCanonicalArm`]);
 //! - an arm in OGAR's range that is not assigned yet
 //!   ([`LedgerRefusal::ReservedForOgar`]);
-//! - the same identity twice, or two identities on one arm, in one consumer
-//!   ledger ([`LedgerRefusal::DuplicateIdentity`], [`LedgerRefusal::DuplicateArm`]).
+//! - the same identity twice in one consumer ledger
+//!   ([`LedgerRefusal::DuplicateIdentity`]);
+//! - two identities of one owner on one arm in one consumer ledger
+//!   ([`LedgerRefusal::DuplicateArm`]).
 //!
-//! Two different consumers each own their range numbers; OGAR does not
-//! arbitrate between them. If two consumers give two behaviours one arm on one
-//! shared class, the DT64 store refuses the second as `BehaviourImmutable` at
-//! registration (the two bindings differ at least in `name`); the consumers
-//! agree on the numbers out of band.
+//! # An arm is unique on its class
+//!
+//! A consumer's arms are counted per owner, the part of the identity before
+//! `::action_def::` ([`owner`]): each class has the 2,048 consumer arms to
+//! itself. Until 2026-12-30 an arm was unique in the whole ledger; decided by
+//! the repository owner because one consumer has more behaviours than that.
+//! Every ledger that was valid then is valid now, with the same addresses.
+//!
+//! Two owners can resolve to one class, and only the consumer's class mapping
+//! says which. So that is checked where the mapping is known: a registration
+//! refuses two of its behaviours at one address before DT64 is called
+//! (`ogar_action_handler::dt64`), and the store refuses the second of two
+//! registrations as `BehaviourImmutable`. The canonical ledger stays unique in
+//! both columns.
+//!
+//! # Each left half is an address space of its own
+//!
+//! The left half is `domain : app`, and `0xFFFF` is one of them: the global
+//! one ([`crate::HARDCODED_BEHAVIOUR`]), which only lance-graph's DT64
+//! registers. `0x0202 :: 0xF801` and `0xFFFF :: 0xF801` are two behaviours that
+//! have nothing to do with each other. Neither overrides or hides the other,
+//! and one that is not registered on a class is not looked for at `0xFFFF`.
+//!
+//! Only an `F###` that is given without a left half is the global one. So
+//! whoever hands a behaviour on hands on the whole `class :: F###`, and never
+//! the arm of one class to another. A consumer registers nothing at `0xFFFF`; a
+//! behaviour that all of its classes have in common stands on each of them.
 //!
 //! # Append-only
 //!
@@ -220,6 +246,23 @@ pub fn canonical_arm(identity: &str) -> Option<u16> {
         .map(|&(_, arm)| arm)
 }
 
+/// Whose behaviour `identity` is: what stands before `::action_def::`. An
+/// identity of another form has no owner and shares its arms with the others
+/// that have none.
+///
+/// ```
+/// use ogar_vocab::arm_ledger::owner;
+///
+/// assert_eq!(owner("ogit-crm/crm_ticket::action_def::close"), "ogit-crm/crm_ticket");
+/// assert_eq!(owner("close"), "");
+/// ```
+#[must_use]
+pub fn owner(identity: &str) -> &str {
+    identity
+        .split_once("::action_def::")
+        .map_or("", |(owner, _)| owner)
+}
+
 /// Why a consumer's ledger entries were refused. Every case is named; none is
 /// resolved by picking a winner.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,7 +306,8 @@ pub enum LedgerRefusal {
         /// The identity.
         identity: String,
     },
-    /// Two identities on one arm in one consumer ledger.
+    /// Two identities on one arm of one owner ([`owner`]) in one consumer
+    /// ledger, or, at registration, of one class.
     DuplicateArm {
         /// The arm.
         arm: u16,
@@ -310,7 +354,7 @@ impl ConsumerArms {
     ///
     /// The first [`LedgerRefusal`], in entry order.
     pub fn validate(&self) -> Result<(), LedgerRefusal> {
-        let mut by_arm: BTreeMap<u16, &str> = BTreeMap::new();
+        let mut by_arm: BTreeMap<(&str, u16), &str> = BTreeMap::new();
         let mut identities: BTreeSet<&str> = BTreeSet::new();
         for (identity, arm) in &self.entries {
             let (identity, arm) = (identity.as_str(), *arm);
@@ -349,7 +393,7 @@ impl ConsumerArms {
                     arm,
                 });
             }
-            if let Some(first) = by_arm.insert(arm, identity) {
+            if let Some(first) = by_arm.insert((owner(identity), arm), identity) {
                 return Err(LedgerRefusal::DuplicateArm {
                     arm,
                     first: first.to_string(),
@@ -628,6 +672,27 @@ mod tests {
                 arm: 0xF800,
                 first: "x".into(),
                 second: "y".into()
+            })
+        );
+    }
+
+    /// One arm on two classes is two addresses; on one class it is one.
+    #[test]
+    fn an_arm_is_unique_on_its_owner() {
+        let (close, reopen) = (
+            "a/ticket::action_def::close",
+            "a/ticket::action_def::reopen",
+        );
+        let c = ConsumerArms::new()
+            .with(close, 0xF800)
+            .with("a/person::action_def::close", 0xF800);
+        assert_eq!(c.validate(), Ok(()));
+        assert_eq!(
+            c.with(reopen, 0xF800).validate(),
+            Err(LedgerRefusal::DuplicateArm {
+                arm: 0xF800,
+                first: close.into(),
+                second: reopen.into()
             })
         );
     }

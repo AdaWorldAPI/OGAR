@@ -101,11 +101,11 @@
 //! entry at all ([`BehaviourArmRefusal::NoLedgerEntry`]): there is no fallback
 //! number. A table that lists one identity twice is refused
 //! ([`BehaviourArmRefusal::DuplicateDef`]). All of these refuse the whole table
-//! before DT64 is called, so a refused def never decides another's fate. There
-//! is no collision case and no overflow case: the ledger is unique in both
-//! columns by validation, so two identities never share an arm and a class never
-//! has more defs than arms. `tests/dt64_methods.rs` pins today's 50 arms
-//! through the ledger.
+//! before DT64 is called, so a refused def never decides another's fate. An arm
+//! is unique on its class: the ledger checks it for each owner, and where two
+//! owners resolve to one class and one arm, the table is refused too
+//! ([`ogar_vocab::arm_ledger::LedgerRefusal::DuplicateArm`]).
+//! `tests/dt64_methods.rs` pins today's 50 arms through the ledger.
 //!
 //! ## The view of a behaviour
 //!
@@ -890,6 +890,19 @@ pub fn register_defs_with_arms<V: ClassView + ?Sized, C: ConsumerClasses + ?Size
                 on,
                 identity: def.identity.clone(),
             }));
+        }
+    }
+    let mut places: BTreeMap<(u16, u16), &str> = BTreeMap::new();
+    for ((def, left), &arm) in defs.iter().zip(&lefts).zip(&ledger_arms) {
+        let Ok(on) = *left else { continue };
+        if let Some(first) = places.insert((on, arm), &def.identity) {
+            return Err(TableRefusal::Arm(BehaviourArmRefusal::Ledger(
+                LedgerRefusal::DuplicateArm {
+                    arm,
+                    first: first.to_string(),
+                    second: def.identity.clone(),
+                },
+            )));
         }
     }
     let arms = ledger_arms;
