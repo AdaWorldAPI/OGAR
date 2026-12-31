@@ -101,6 +101,7 @@ use ogar_vocab::{
     chess_move,
     chess_piece,
     chess_position,
+    civcraft,
     commercial_document,
     commercial_document_ext,
     commercial_line_item,
@@ -520,6 +521,8 @@ fn all_canonical_classes() -> Vec<(&'static str, Class)> {
         ("chess_piece", chess_piece()),
         // ── 0x19XX — Proprioception ──
         ("proprioception", proprioception()),
+        // ── 0x1BXX — Games ──
+        ("civcraft", civcraft()),
         // ── 0xC6XX — MMIO hardware-platform (C64 = founding tenant) ──
         ("mmio_chip", mmio_chip()),
         ("mmio_register", mmio_register()),
@@ -930,6 +933,27 @@ mod tests {
         assert_eq!(
             projected,
             lance_graph_contract::proprioception::AXIS_LABELS.to_vec()
+        );
+    }
+
+    /// Messages between services name an event by its position, so a position
+    /// that moved would change what old ones say. New events go to the end.
+    #[test]
+    fn civcraft_events_keep_their_positions() {
+        let v = OgarClassView::new();
+        let fields = v.fields(ogar_vocab::class_ids::CIVCRAFT);
+        let at = |n: usize| fields[n].predicate_iri.as_str();
+        assert_eq!(fields.len(), 16);
+        assert_eq!(
+            [at(0), at(3), at(7), at(10), at(12), at(15)],
+            [
+                "city_lost_in_war",
+                "city_taken",
+                "war_declared",
+                "soldiers_seen_near",
+                "played_on",
+                "defender_sent_and_bought",
+            ]
         );
     }
 

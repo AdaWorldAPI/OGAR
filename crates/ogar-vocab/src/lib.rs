@@ -1267,6 +1267,7 @@ impl Class {
 ///                              by blockly-rs / scratch-rs)
 ///   0x18XX  Chess             (game / position / move / piece; Morpheus Chess Studio)
 ///   0x19XX  Proprioception    (an agent's sense of its own state; one kind)
+///   0x1BXX  Games             (one slot a game: what can happen in it; CivCraft first)
 ///   0x1AXX–0xEFXX see the domain table; unassigned slots stay free
 ///           (0x1A01 named a face for a few hours on 2026-12-24, in a domain made
 ///           for one app; the face is 0x0A05. Do not mint 0x1A01 again.)
@@ -1757,6 +1758,14 @@ const CODEBOOK: &[(&str, u16)] = &[
     // consumer that plugs in, never concept slots; whoever is observed is
     // never part of the key. The domain root 0x1900 carries no row.
     ("proprioception", 0x1901),
+    // ── 0x1BXX — Games domain (repository owner, 2026-12-31) ──
+    // One slot a game. Its class lists what can happen in that game, each
+    // event a field position, so that a fact names it in the P byte of an
+    // edge. Nations, players, cities and things are not minted: they are names
+    // of one match, positions in its messages. Chess keeps its own domain
+    // (0x18). The domain root 0x1B00 carries no row. 5+3 codebook pass: not
+    // run; decided directly by the repository owner.
+    ("civcraft", 0x1B01),
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Container KINDS only, per the 0x08XX OCR precedent: the concrete
     // VIC-II/SID/CIA registers and the 6502 mnemonics are CONTENT rows
@@ -2001,6 +2010,12 @@ pub enum ConceptDomain {
     /// consumer. Not Health (`0x09XX`): a reading of the agent itself is not
     /// a finding about a person.
     Proprioception,
+    /// `0x1BXX` — **Games**: one slot a game, and in its class what can happen
+    /// in it. [`Chess`](Self::Chess) has a domain of its own, as its game,
+    /// position, move and piece are concepts others study. How sure a fact is
+    /// and whether it was played or only tried out stand in the edge that
+    /// carries it, not in the event.
+    Games,
     /// `0xC6XX` — **MMIO hardware platform**: memory-mapped hardware as
     /// addressable ontology — chip, register, ROM image, memory map. The
     /// slot number is deliberate: **C6, one hex digit short of the C64**
@@ -2121,7 +2136,7 @@ pub enum ConceptDomain {
     /// it up.
     Form,
     /// Any high-byte slot not yet assigned a domain (`0x06XX`,
-    /// `0x10XX`–`0x16XX`, `0x1AXX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
+    /// `0x10XX`–`0x16XX`, `0x1AXX`, `0x1CXX`–`0xBFXX`, `0xC2XX`–`0xC3XX`,
     /// `0xC5XX`, `0xC7XX`+).
     Unassigned,
 }
@@ -2166,6 +2181,7 @@ pub fn canonical_concept_domain(id: u16) -> ConceptDomain {
         0x17 => ConceptDomain::Blocks,
         0x18 => ConceptDomain::Chess,
         0x19 => ConceptDomain::Proprioception,
+        0x1B => ConceptDomain::Games,
         0x90 => ConceptDomain::Reference,
         0x91 => ConceptDomain::Disease,
         0x92 => ConceptDomain::Phenomenology,
@@ -3013,6 +3029,12 @@ pub mod class_ids {
     /// the eleven neutral axes.
     pub const PROPRIOCEPTION: u16 = 0x1901;
 
+    // ── 0x1BXX — Games domain ──
+
+    /// `civcraft` (`0x1B01`) — what can happen to a nation in CivCraft. The
+    /// field position is the event.
+    pub const CIVCRAFT: u16 = 0x1B01;
+
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant) ──
     // Kind slots only (the 0x08XX rule): concrete registers and opcodes
     // are content rows, never concept slots.
@@ -3257,6 +3279,8 @@ pub mod class_ids {
         ("chess_piece", CHESS_PIECE),
         // 0x19XX — Proprioception
         ("proprioception", PROPRIOCEPTION),
+        // 0x1BXX — Games
+        ("civcraft", CIVCRAFT),
         // 0xC6XX — MMIO hardware platform
         ("mmio_chip", MMIO_CHIP),
         ("mmio_register", MMIO_REGISTER),
@@ -4305,6 +4329,8 @@ pub fn all_promoted_classes() -> Vec<Class> {
         chess_piece(),
         // 0x19XX — Proprioception, in class_ids::ALL order.
         proprioception(),
+        // 0x1BXX — Games, in class_ids::ALL order.
+        civcraft(),
         // 0xC6XX — MMIO hardware platform, in class_ids::ALL order.
         mmio_chip(),
         mmio_register(),
@@ -6778,6 +6804,45 @@ pub fn proprioception() -> Class {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// 0x1BXX — Games builders, one a game.
+// ─────────────────────────────────────────────────────────────────────
+
+/// `civcraft` (`0x1B01`) — what can happen in a game of CivCraft.
+///
+/// The field position is the event: a fact names it in the P byte of an edge,
+/// with who did it as S and the city or nation as O. Positions are
+/// append-only. The last four are orders that were played out again: the
+/// first is the game as it was played, the others what was not done.
+#[must_use]
+pub fn civcraft() -> Class {
+    let mut c = Class::new("CivCraft");
+    c.language = Language::Unknown;
+    c.canonical_concept = Some("civcraft".to_string());
+    c.attributes = [
+        "city_lost_in_war",
+        "city_left_in_peace",
+        "city_destroyed",
+        "city_taken",
+        "city_founded",
+        "wonder_finished",
+        "leader_appeared",
+        "war_declared",
+        "peace_made",
+        "alliance_made",
+        "soldiers_seen_near",
+        "soldiers_seen_elsewhere",
+        "played_on",
+        "defender_sent",
+        "defender_bought",
+        "defender_sent_and_bought",
+    ]
+    .into_iter()
+    .map(Attribute::new)
+    .collect();
+    c
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // 0xC6XX — MMIO hardware-platform builders (C64 = founding tenant).
 // Kind-level containers only: registers/opcodes are content rows.
 // ─────────────────────────────────────────────────────────────────────
@@ -7953,6 +8018,9 @@ mod tests {
         // An app is never a domain, and 0x1A01 is not minted again.
         assert_eq!(canonical_concept_domain(0x1A01), ConceptDomain::Unassigned);
         assert!(class_ids::ALL.iter().all(|(_, id)| id >> 8 != 0x1A));
+        assert_eq!(canonical_concept_domain(0x1B00), ConceptDomain::Games);
+        assert_eq!(canonical_concept_domain(0x1BFF), ConceptDomain::Games);
+        assert_eq!(canonical_concept_domain(0x1C00), ConceptDomain::Unassigned);
         // ── The C-band (operator ruling 2026-08-18): strata ABOVE the Rust
         // substrate. All three reserved-empty; the magnitude is the point —
         // a higher slot means a higher layer, not a later mint.
@@ -7987,7 +8055,7 @@ mod tests {
         // Pinned so a transposition anywhere in the chain fails here first.
         assert_eq!(canonical_concept_domain(0x0C01), ConceptDomain::Automation);
         assert_eq!(canonical_concept_domain(0xC001), ConceptDomain::JavaRuntime);
-        // Trailing unassigned tail (0x1A+, minus the C-band above).
+        // Trailing unassigned tail (0x1C+, minus the C-band above).
         assert_eq!(canonical_concept_domain(0xFFFF), ConceptDomain::Unassigned);
     }
 
