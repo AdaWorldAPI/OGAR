@@ -302,6 +302,51 @@ pub struct DocLayout {
     pub nodes: Vec<NodeLayout>,
 }
 
+/// How the cells of one observed region are printed. `row` and `col` select
+/// them; an unset one selects every row or column. Of several hints that select
+/// a cell, the last one that sets a property has it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellLayout {
+    /// The row ([`crate::TableCell::row`]).
+    #[serde(default)]
+    pub row: Option<u8>,
+    /// The column ([`crate::TableCell::col`]).
+    #[serde(default)]
+    pub col: Option<u8>,
+    /// A theme style.
+    #[serde(default)]
+    pub style: Option<String>,
+    /// Alignment over that of the style.
+    #[serde(default)]
+    pub align: Option<Align>,
+}
+
+/// Presentation hints for one top-level region of an observed page
+/// ([`crate::DocPage::regions`]). The observation says what is where
+/// ([`crate::Region::bbox`], [`crate::TableCell::bbox`]) and never how it looks;
+/// that is said here, beside it, as [`NodeLayout`] does for a composition.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionLayout {
+    /// Index into the page's regions.
+    pub region: u16,
+    /// A theme style overriding the region's own.
+    #[serde(default)]
+    pub style: Option<String>,
+    /// Space above the region when it follows another one.
+    #[serde(default)]
+    pub space_before: Option<Mm10>,
+    /// Row 0 of a table is its header, on every page that the table spans.
+    #[serde(default)]
+    pub header_row: bool,
+    /// This table goes on with the one before it, under the same header. A
+    /// table with more rows than a `u8` addresses is several regions.
+    #[serde(default)]
+    pub continues: bool,
+    /// Styles and alignment of cells.
+    #[serde(default)]
+    pub cells: Vec<CellLayout>,
+}
+
 /// Why the layout layer refused an input.
 #[derive(Debug)]
 pub enum LayoutError {
@@ -452,6 +497,55 @@ fn slot_selects(field_mask: u64, wide: &[u64], pos: u16) -> bool {
     immediate || in_wide
 }
 
+/// Validate the hints for an observed page against it and the theme: each names
+/// an existing region once, the styles exist, cells and headers are hinted only
+/// of tables, and a table goes on only with one before it.
+///
+/// # Errors
+///
+/// [`LayoutError::Invalid`] naming the defect.
+pub fn validate_regions(
+    hints: &[RegionLayout],
+    page: &crate::DocPage,
+    theme: &DocTheme,
+) -> Result<(), LayoutError> {
+    let is_table = |i: usize| {
+        page.regions
+            .get(i)
+            .is_some_and(|r| r.kind == crate::RegionKind::Table)
+    };
+    let mut seen = BTreeSet::new();
+    for hint in hints {
+        let i = usize::from(hint.region);
+        if i >= page.regions.len() {
+            return Err(invalid(format!(
+                "layout hint for region {i}, but the page has {} regions",
+                page.regions.len()
+            )));
+        }
+        if !seen.insert(i) {
+            return Err(invalid(format!("region {i} has two layout entries")));
+        }
+        let of_cells = hint.cells.iter().filter_map(|c| c.style.as_ref());
+        for style in hint.style.iter().chain(of_cells) {
+            if !theme.has_style(style) {
+                return Err(invalid(format!("region {i} uses unknown style `{style}`")));
+            }
+        }
+        if (hint.header_row || hint.continues || !hint.cells.is_empty()) && !is_table(i) {
+            return Err(invalid(format!(
+                "region {i} has table hints but is not a table"
+            )));
+        }
+        if hint.continues && (hint.header_row || i == 0 || !is_table(i - 1)) {
+            return Err(invalid(format!(
+                "region {i} goes on with a table, but none is before it, or it has its own header"
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl DocLayout {
     /// Validate the layout against the composition it styles: the theme is
     /// valid, every hinted node exists and is hinted once, every style
@@ -567,6 +661,55 @@ pub fn layout_to_json(layout: &DocLayout) -> Result<String, serde_json::Error> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hints_for_an_observed_page_are_checked_against_it() {
+        let region = |kind| crate::Region {
+            kind,
+            bbox: crate::BBoxRail {
+                tl: crate::Rail { x: 0, y: 0 },
+                br: crate::Rail { x: 255, y: 9 },
+            },
+            reading_order: 0,
+            text: None,
+            cells: vec![],
+            children: vec![],
+        };
+        use crate::RegionKind::{Table, Text};
+        let page = crate::DocPage {
+            number: 0,
+            width: 210,
+            height: 297,
+            regions: vec![region(Text), region(Table), region(Table)],
+        };
+        let hint = |region| RegionLayout {
+            region,
+            ..RegionLayout::default()
+        };
+        let ok = |h: RegionLayout| validate_regions(&[h], &page, &theme()).is_ok();
+        let header = |region| RegionLayout {
+            header_row: true,
+            ..hint(region)
+        };
+        let goes_on = |region| RegionLayout {
+            continues: true,
+            ..hint(region)
+        };
+        let styled = |name: &str| RegionLayout {
+            cells: vec![CellLayout {
+                style: Some(name.into()),
+                ..CellLayout::default()
+            }],
+            ..hint(1)
+        };
+        let known = theme().styles[0].name.clone();
+        assert!(ok(hint(0)) && ok(header(1)) && ok(goes_on(2)) && ok(styled(&known)));
+        assert!(!ok(hint(3)), "no such region");
+        assert!(!ok(header(0)), "a text has no header row");
+        assert!(!ok(goes_on(1)), "a text is before it");
+        assert!(!ok(styled("nowhere")));
+        assert!(validate_regions(&[hint(0), hint(0)], &page, &theme()).is_err());
+    }
+
     use super::*;
     use crate::compose::{DOC_COMPOSE_VERSION, ObjectRef, ObjectSlot, ResolutionMode};
 

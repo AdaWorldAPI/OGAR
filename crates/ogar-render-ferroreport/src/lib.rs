@@ -34,6 +34,12 @@
 //! are computed before rendering, never by ferroreport. An empty value stays an
 //! empty cell and `-` stays `-`.
 //!
+//! # A page that was observed
+//!
+//! [`lower_page`] prints a [`ogar_doc_ir::DocIr`] instead: a page whose regions
+//! have a place, as a letter has. What an area map gives a meaning, and the
+//! page's header and footer, stand where they are; the rest flows below them.
+//!
 //! # What the theme sets
 //!
 //! Page size, orientation and margins; the font, size, weight, slant, colour,
@@ -75,6 +81,9 @@ pub struct BrandAsset<'a> {
     pub height: Mm10,
 }
 
+mod page;
+pub use page::{lower_page, page_to_pdf};
+
 /// Why a document was not lowered or rendered.
 #[derive(Debug)]
 pub enum Error {
@@ -89,6 +98,9 @@ pub enum Error {
         /// Text width of the page, in points.
         page_width: f32,
     },
+    /// An observed document of more or less than one page was given to be
+    /// printed as a page.
+    Pages(usize),
     /// ferroreport refused to fill or write the report.
     Render(ferroreport::Error),
 }
@@ -103,6 +115,7 @@ impl core::fmt::Display for Error {
                 "a table row of {cells} cells does not fit a text width of {page_width:.0} pt \
                  at {MIN_COLUMN:.0} pt per cell; use a landscape page or a narrower view"
             ),
+            Self::Pages(n) => write!(f, "a document of {n} pages is not one page to print"),
             Self::Render(e) => write!(f, "ferroreport: {e}"),
         }
     }
@@ -275,6 +288,15 @@ fn color(c: Rgb) -> Color {
     }
 }
 
+fn halign(a: Align) -> HAlign {
+    match a {
+        Align::Left => HAlign::Left,
+        Align::Center => HAlign::Center,
+        Align::Right => HAlign::Right,
+        Align::Justify => HAlign::Justified,
+    }
+}
+
 /// A resolved role style: the theme's settings over this crate's defaults.
 #[derive(Debug, Clone)]
 struct Look {
@@ -317,12 +339,7 @@ impl Look {
                 l.color = color(c);
             }
             if let Some(a) = s.align {
-                l.halign = match a {
-                    Align::Left => HAlign::Left,
-                    Align::Center => HAlign::Center,
-                    Align::Right => HAlign::Right,
-                    Align::Justify => HAlign::Justified,
-                };
+                l.halign = halign(a);
             }
             l.top = s.border_top;
             l.bottom = s.border_bottom;
@@ -551,6 +568,37 @@ fn cells_band(
     band(look.line_height(), Some(print_when), elements)
 }
 
+/// A picture as large as its box allows, keeping its shape.
+fn picture(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    key: &str,
+    asset: &BrandAsset,
+    halign: HAlign,
+) -> Element {
+    let mut img = element(
+        x,
+        y,
+        w,
+        h,
+        ElementKind::Image(ImageElement {
+            expr: Some(Expr::Lit(Value::Bytes(Arc::from(asset.bytes)))),
+            real: None,
+            tooltip: Some(lit(key)),
+            scale: ScaleImage::RetainShape,
+            halign,
+            valign: VAlign::Middle,
+            boxed: BoxStyle::plain(Color::BLACK),
+            on_error: OnErrorType::Error,
+        }),
+    );
+    img.position_type = PositionType::Fix;
+    img.stretch_type = StretchType::NoStretch;
+    img
+}
+
 /// A running header or footer band: brand images first, left to right, then
 /// one text element with every other token, which shows the page count by
 /// being evaluated once the report is done.
@@ -577,24 +625,7 @@ fn furniture_band<'a>(
             Token::Asset(key) => {
                 let a = assets(key).ok_or_else(|| Error::MissingAsset(key.clone()))?;
                 let (w, h) = (pt(a.width), pt(a.height));
-                let mut img = element(
-                    x,
-                    0.0,
-                    w,
-                    h,
-                    ElementKind::Image(ImageElement {
-                        expr: Some(Expr::Lit(Value::Bytes(Arc::from(a.bytes)))),
-                        real: None,
-                        tooltip: Some(lit(key)),
-                        scale: ScaleImage::RetainShape,
-                        halign: HAlign::Left,
-                        valign: VAlign::Middle,
-                        boxed: BoxStyle::plain(Color::BLACK),
-                        on_error: OnErrorType::Error,
-                    }),
-                );
-                img.position_type = PositionType::Fix;
-                img.stretch_type = StretchType::NoStretch;
+                let img = picture(x, 0.0, w, h, key, &a, HAlign::Left);
                 elements.push(img);
                 x += w + 6.0;
                 height = height.max(h);
@@ -743,16 +774,7 @@ pub fn lower<'a>(
             )
         })
         .collect();
-    let groups = vec![Group {
-        name: BLOCK.into(),
-        expression: Some(field(BLOCK)),
-        start_new_page: false,
-        start_new_column: false,
-        reprint_header_on_each_page: true,
-        min_height_to_start_new_page: 0.0,
-        header: header_bands,
-        footer: Vec::new(),
-    }];
+    let groups = vec![table_group(header_bands)];
 
     let furniture = |f: Option<&PageFurniture>, look: &Look| {
         f.map(|f| furniture_band(f, width, look, assets))
@@ -763,55 +785,17 @@ pub fn lower<'a>(
 
     let report = Report {
         name: "ogar-document".into(),
-        resource_bundle: None,
-        when_resource_missing: WhenResourceMissing::default(),
-        language: Language::Java,
         page_width: pt(pw),
         page_height: pt(ph),
         landscape: page.orientation == Orientation::Landscape,
         column_width: width,
-        column_count: 1,
-        column_spacing: 0.0,
         margins,
-        when_no_data: WhenNoData::BlankPage,
-        title_new_page: false,
-        summary_new_page: false,
-        summary_with_page_header_and_footer: false,
-        float_column_footer: false,
-        parameters: vec![Parameter {
-            name: DATE_PARAM.into(),
-            class: JavaType::Date,
-            default: None,
-        }],
         fields,
-        variables: vec![Variable {
-            name: PAGE_VAR.into(),
-            class: JavaType::Integer,
-            calculation: Calculation::Nothing,
-            reset: ResetType::Page,
-            increment: ResetType::None,
-            expression: Some(Expr::Var("PAGE_NUMBER".into())),
-            initial: None,
-        }],
         groups,
-        background: None,
-        title: None,
         page_header,
-        column_header: None,
         detail,
-        column_footer: None,
         page_footer,
-        last_page_footer: None,
-        summary: None,
-        no_data: None,
-        datasets: Vec::new(),
-        query: None,
-        uses_data_source: false,
-        horizontal: false,
-        pdf: Default::default(),
-        office: Default::default(),
-        ignore_pagination: false,
-        warnings: Vec::new(),
+        ..empty_report()
     };
 
     let records = lines
@@ -825,6 +809,81 @@ pub fn lower<'a>(
         records,
         params,
     })
+}
+
+/// The group of a table: its header row again on every page it spans.
+fn table_group(header: Vec<Band>) -> Group {
+    Group {
+        name: BLOCK.into(),
+        expression: Some(field(BLOCK)),
+        start_new_page: false,
+        start_new_column: false,
+        reprint_header_on_each_page: true,
+        min_height_to_start_new_page: 0.0,
+        header,
+        footer: Vec::new(),
+    }
+}
+
+/// A report with nothing in it but the date and the number of the page.
+fn empty_report() -> Report {
+    Report {
+        name: String::new(),
+        resource_bundle: None,
+        when_resource_missing: WhenResourceMissing::default(),
+        language: Language::Java,
+        page_width: 0.0,
+        page_height: 0.0,
+        landscape: false,
+        column_width: 0.0,
+        column_count: 1,
+        column_spacing: 0.0,
+        margins: Margins {
+            left: 0.0,
+            right: 0.0,
+            top: 0.0,
+            bottom: 0.0,
+        },
+        when_no_data: WhenNoData::BlankPage,
+        title_new_page: false,
+        summary_new_page: false,
+        summary_with_page_header_and_footer: false,
+        float_column_footer: false,
+        parameters: vec![Parameter {
+            name: DATE_PARAM.into(),
+            class: JavaType::Date,
+            default: None,
+        }],
+        fields: Vec::new(),
+        variables: vec![Variable {
+            name: PAGE_VAR.into(),
+            class: JavaType::Integer,
+            calculation: Calculation::Nothing,
+            reset: ResetType::Page,
+            increment: ResetType::None,
+            expression: Some(Expr::Var("PAGE_NUMBER".into())),
+            initial: None,
+        }],
+        groups: Vec::new(),
+        background: None,
+        title: None,
+        page_header: None,
+        column_header: None,
+        detail: Vec::new(),
+        column_footer: None,
+        page_footer: None,
+        last_page_footer: None,
+        summary: None,
+        no_data: None,
+        datasets: Vec::new(),
+        query: None,
+        uses_data_source: false,
+        horizontal: false,
+        pdf: Default::default(),
+        office: Default::default(),
+        ignore_pagination: false,
+        warnings: Vec::new(),
+    }
 }
 
 fn record(block: u32, line: Presented) -> Record {
