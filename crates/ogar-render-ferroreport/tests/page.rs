@@ -426,6 +426,18 @@ fn a_picture_flows_with_the_rest() {
     let t = texts(&printed_doc, 0);
     let (title, line) = (find(&t, "Rechnung"), find(&t, "Ware 1"));
     assert!(sizes[0].0 >= title.1 + title.3 - 0.1 && line.1 >= sizes[0].0 + sizes[0].2 - 0.1);
-    let missing = lower_page(&doc, &map(), &theme(), &hints, &|_| None, Value::Null);
-    assert!(matches!(missing, Err(Error::MissingAsset(_))));
+    // The logo of the header is there, so it is the figure that flows which is
+    // refused, on its own and inside another region.
+    for nested in [true, false] {
+        let mut doc = doc.clone();
+        let regions = &mut doc.pages[0].regions;
+        let figure = if nested {
+            &mut regions[3].children[0]
+        } else {
+            regions.last_mut().unwrap()
+        };
+        figure.text = Some("nowhere".into());
+        let missing = lower_page(&doc, &map(), &theme(), &hints, &logo, Value::Null);
+        assert!(matches!(missing, Err(Error::MissingAsset(key)) if key == "nowhere"));
+    }
 }
