@@ -231,8 +231,17 @@ fn pictures<'a>(
     Ok(())
 }
 
+/// Elements that stand together: what is in them moves nothing outside.
+fn frame(x: f32, y: f32, w: f32, h: f32, children: Vec<Element>) -> Element {
+    let boxed = BoxStyle::plain(Color::BLACK);
+    let mut e = element(x, y, w, h, ElementKind::Frame { children, boxed });
+    e.stretch_type = StretchType::NoStretch;
+    e
+}
+
 /// A region at its place: its rows one below the other in a frame of its own, so
-/// that a cell of two lines moves those below it and nothing beside it.
+/// that a cell of two lines moves those below it and nothing beside it. Each row
+/// is a frame too: it is as high as its highest cell, and moves as a whole.
 fn placed(region: &Region, sheet: &Sheet, rows: &[Row]) -> Option<Element> {
     let (top, bottom) = sheet.down(&region.bbox);
     let (left, width) = sheet.across(&region.bbox);
@@ -240,16 +249,12 @@ fn placed(region: &Region, sheet: &Sheet, rows: &[Row]) -> Option<Element> {
     let mut y = 0.0;
     for row in rows {
         let texts = |i: usize| lit(&row.cells[i].text);
-        children.extend(row.elements(left, y, Tag::DataCell, texts));
+        let cells = row.elements(left, 0.0, Tag::DataCell, texts);
+        children.push(frame(0.0, y, width, row.height(), cells));
         y += row.height();
     }
-    let kind = ElementKind::Frame {
-        children,
-        boxed: BoxStyle::plain(Color::BLACK),
-    };
-    let mut e = element(left, top, width, y.max(bottom - top), kind);
+    let mut e = frame(left, top, width, y.max(bottom - top), children);
     e.position_type = PositionType::Fix;
-    e.stretch_type = StretchType::NoStretch;
     (!rows.is_empty()).then_some(e)
 }
 

@@ -128,6 +128,7 @@ fn letter(lines: usize) -> (DocIr, Vec<RegionLayout>) {
         &[
             &["Fälligkeit der ganzen Rechnung", "01.12.2026"],
             &["Rechnungsnr.", "RE/2026/00015"],
+            &["Referenz", "R 1"],
         ],
     );
     about.bbox = bx(156, 44, 236, 74);
@@ -260,6 +261,13 @@ fn what_has_a_meaning_stands_in_its_place_and_the_rest_flows_below() {
     // It takes two lines, and what is below it makes room.
     let number = find(&t, "RE/2026/00015");
     assert!(number.1 >= label.1 + label.3 - 0.1, "{label:?} {number:?}");
+    // By no more than it takes, and the lines after it are as high as ever.
+    let last = find(&t, "Referenz");
+    assert!(near(number.1, label.1 + label.3), "{label:?} {number:?}");
+    assert!(
+        near(last.1, number.1 + number.3) && number.3 < 20.0,
+        "{number:?} {last:?}"
+    );
     let title = find(&t, "Rechnung");
     assert!(near(title.1, 75.0 * Y), "right below the areas: {title:?}");
     let foot = find(&t, "IBAN: DE00");
