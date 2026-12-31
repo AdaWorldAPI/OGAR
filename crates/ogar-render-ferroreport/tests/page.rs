@@ -384,3 +384,40 @@ fn nothing_stands_in_the_side_margins() {
     let mm = 72.0 / 25.4;
     assert!(near(title.0, 19.0 * mm) && near(title.2, (210.0 - 19.0 - 15.0) * mm));
 }
+
+#[test]
+fn a_picture_flows_with_the_rest() {
+    let (mut doc, hints) = letter(1);
+    let regions = &mut doc.pages[0].regions;
+    let figure = |order, x1| {
+        region(
+            RegionKind::Figure,
+            order,
+            bx(24, 100, x1, 110),
+            Some("logo"),
+        )
+    };
+    // One on its own, and one inside a region that flows; the second has half
+    // the width that the asset says.
+    regions[3].children = vec![figure(0, 200)];
+    regions.push(figure(7, 47));
+    let printed_doc = printed(&doc, &hints);
+    let mut sizes = vec![];
+    for i in &printed_doc.pages[0].items {
+        if let PrintItem::Element(e) = i
+            && near(e.x, 24.0 * X)
+            && e.alt.as_deref() == Some("logo")
+        {
+            sizes.push((e.y, e.w, e.h));
+        }
+    }
+    let mm = 72.0 / 25.4;
+    assert_eq!(sizes.len(), 2, "{sizes:?}");
+    assert!(near(sizes[0].1, 40.0 * mm) && near(sizes[0].2, 20.0 * mm));
+    assert!(near(sizes[1].1, 24.0 * X) && near(sizes[1].2, 24.0 * X / 2.0));
+    let t = texts(&printed_doc, 0);
+    let (title, line) = (find(&t, "Rechnung"), find(&t, "Ware 1"));
+    assert!(sizes[0].0 >= title.1 + title.3 - 0.1 && line.1 >= sizes[0].0 + sizes[0].2 - 0.1);
+    let missing = lower_page(&doc, &map(), &theme(), &hints, &|_| None, Value::Null);
+    assert!(matches!(missing, Err(Error::MissingAsset(_))));
+}

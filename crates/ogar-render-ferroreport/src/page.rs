@@ -22,6 +22,9 @@ use ogar_doc_ir::area::{AreaMap, Band as PageBand};
 use ogar_doc_ir::layout::{RegionLayout, validate_regions};
 use ogar_doc_ir::{BBoxRail, DocIr, Region, RegionKind};
 
+/// What a picture is, by its name.
+type Assets<'f, 'a> = &'f dyn Fn(&str) -> Option<BrandAsset<'a>>;
+
 const SHAPE: &str = "shape";
 const HEAD: &str = "head";
 
@@ -34,11 +37,14 @@ struct Cell {
     text: String,
 }
 
-/// One printed line of cells, with the space above it.
+/// One printed line of cells, or a picture, with the space above it.
 #[derive(Debug, Clone, Default)]
 struct Row {
     space: f32,
     cells: Vec<Cell>,
+    /// A picture and what it is called. Its record has nothing to say, so each
+    /// picture is a shape of its own.
+    picture: Option<(String, Element)>,
 }
 
 /// What a line of a template has of a row: all but the texts.
@@ -47,27 +53,35 @@ type Shape = String;
 impl Row {
     fn shape(&self) -> Shape {
         let cells = self.cells.iter().map(|c| (c.x, c.w, &c.look));
-        format!("{:?}{:?}", self.space, cells.collect::<Vec<_>>())
+        let cells: Vec<_> = cells.collect();
+        let picture = self.picture.as_ref();
+        let picture = picture.map(|(key, p)| (key, p.x, p.width, p.height));
+        format!("{:?}{cells:?}{picture:?}", self.space)
     }
 
     fn height(&self) -> f32 {
         let lines = self.cells.iter().map(|c| c.look.line_height());
-        lines.fold(1.0, f32::max)
+        let picture = self.picture.as_ref().map_or(1.0, |(_, p)| p.height);
+        lines.fold(picture, f32::max)
     }
 
     /// The elements of the row at `y`, each showing what `expr` gives.
     fn elements(&self, left: f32, y: f32, tag: Tag, expr: impl Fn(usize) -> Expr) -> Vec<Element> {
         let h = self.height();
+        let picture = self.picture.clone().map(|(_, mut p)| {
+            p.x -= left;
+            p.y = y;
+            p
+        });
         let cells = self.cells.iter().enumerate();
-        cells
-            .map(|(i, c)| {
-                let tag = (self.cells.len() > 1).then_some(tag);
-                let mut e = text(c.x - left, c.w, &c.look, expr(i), EvaluationTime::Now, tag);
-                e.y = y;
-                e.height = h;
-                e
-            })
-            .collect()
+        let cells = cells.map(|(i, c)| {
+            let tag = (self.cells.len() > 1).then_some(tag);
+            let mut e = text(c.x - left, c.w, &c.look, expr(i), EvaluationTime::Now, tag);
+            e.y = y;
+            e.height = h;
+            e
+        });
+        picture.into_iter().chain(cells).collect()
     }
 }
 
@@ -142,8 +156,14 @@ impl<'a> Styles<'a> {
 }
 
 /// The rows of a region: those of its cells, or its text, then its children's.
-/// Regions that show a picture have none.
-fn rows(region: &Region, sheet: &Sheet, styles: &Styles) -> Vec<Row> {
+/// With `assets` its pictures are rows too, each as large as its asset says and
+/// no wider than its box. Without, they stand at their places ([`pictures`]).
+fn rows<'a>(
+    region: &Region,
+    sheet: &Sheet,
+    styles: &Styles,
+    assets: Option<Assets<'_, 'a>>,
+) -> Result<Vec<Row>, Error> {
     let mut out = Vec::new();
     let mut cells: Vec<_> = region.cells.iter().collect();
     cells.sort_by_key(|c| (c.row, c.col));
@@ -158,34 +178,43 @@ fn rows(region: &Region, sheet: &Sheet, styles: &Styles) -> Vec<Row> {
             }
         });
         out.push(Row {
-            space: 0.0,
             cells: cells.collect(),
+            ..Row::default()
         });
     }
-    if let Some(t) = region
-        .text
-        .as_ref()
-        .filter(|_| region.kind != RegionKind::Figure)
-    {
-        let (x, w) = sheet.across(&region.bbox);
-        let look = styles.look(None);
-        let text = t.clone();
-        out.push(Row {
-            space: 0.0,
-            cells: vec![Cell { x, w, look, text }],
-        });
+    let (x, w) = sheet.across(&region.bbox);
+    match (region.kind, &region.text, assets) {
+        (RegionKind::Figure, Some(key), Some(assets)) => {
+            let asset = assets(key).ok_or_else(|| Error::MissingAsset(key.clone()))?;
+            let (own, h) = (pt(asset.width).max(1.0), pt(asset.height));
+            let (w, h) = (own.min(w), h * (w / own).min(1.0));
+            let e = picture(x, 0.0, w, h, key, &asset, HAlign::Left);
+            out.push(Row {
+                picture: Some((key.clone(), e)),
+                ..Row::default()
+            });
+        }
+        (RegionKind::Figure, ..) | (_, None, _) => {}
+        (_, Some(t), _) => {
+            let look = styles.look(None);
+            let text = t.clone();
+            out.push(Row {
+                cells: vec![Cell { x, w, look, text }],
+                ..Row::default()
+            });
+        }
     }
     for child in &region.children {
-        out.extend(rows(child, sheet, styles));
+        out.extend(rows(child, sheet, styles, assets)?);
     }
-    out
+    Ok(out)
 }
 
 /// The pictures of a region, each at its own box.
 fn pictures<'a>(
     region: &Region,
     sheet: &Sheet,
-    assets: &dyn Fn(&str) -> Option<BrandAsset<'a>>,
+    assets: Assets<'_, 'a>,
     out: &mut Vec<Element>,
 ) -> Result<(), Error> {
     if let (RegionKind::Figure, Some(key)) = (region.kind, &region.text) {
@@ -305,9 +334,9 @@ pub fn lower_page<'a>(
             hint,
             of_area: reading.and_then(|r| theme.styles.iter().find(|s| s.name == r.style)),
         };
-        let mut rows = rows(region, &sheet, &styles);
         let furniture = PageBand::of(region.kind) != PageBand::Body;
         if furniture || reading.is_some() {
+            let rows = rows(region, &sheet, &styles, None)?;
             let mut elements = Vec::from_iter(placed(region, &sheet, &rows));
             pictures(region, &sheet, assets, &mut elements)?;
             if !furniture {
@@ -320,6 +349,7 @@ pub fn lower_page<'a>(
             fixed.extend(elements);
             continue;
         }
+        let mut rows = rows(region, &sheet, &styles, Some(assets))?;
         if !hint.is_some_and(|h| h.continues) {
             block += 1;
             head = None;
