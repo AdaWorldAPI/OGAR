@@ -533,7 +533,8 @@ mod tests {
 id: MONDO:0005249\n\
 name: pneumonia\n\
 is_a: MONDO:0000270 ! lower respiratory tract disorder\n\
-relationship: disease_has_feature HP:0012735 ! Cough\n\
+relationship: RO:0002200 HP:0012735 ! Cough\n\
+relationship: disease_has_feature HP:0001945 ! Fever\n\
 \n\
 [Term]\n\
 id: MONDO:0000270\n\
@@ -543,6 +544,10 @@ relationship: disease_has_location UBERON:0001558 ! lower respiratory tract\n\
 [Term]\n\
 id: HP:0012735\n\
 name: Cough\n\
+\n\
+[Term]\n\
+id: HP:0001945\n\
+name: Fever\n\
 \n\
 [Term]\n\
 id: UBERON:0001558\n\
@@ -562,8 +567,11 @@ name: lower respiratory tract\n";
         );
         assert!(
             phenotypes_of(&src, pneu).contains(&TermId::parse("HP:0012735").unwrap()),
-            "disease_has_feature → HPO (own edge)"
+            "has_phenotype → HPO (own edge)"
         );
+        // MONDO: a feature "is either a phenotype or an isolated disease", so
+        // it is not read as `has_phenotype`.
+        assert!(!phenotypes_of(&src, pneu).contains(&TermId::parse("HP:0001945").unwrap()));
         // self excluded from its own ancestry (cycle-safe)
         assert!(!ancestors(&src, pneu).contains(&pneu));
     }

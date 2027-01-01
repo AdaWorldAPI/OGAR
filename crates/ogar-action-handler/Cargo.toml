@@ -39,6 +39,10 @@ required-features = ["quack"]
 name = "ki1_three_valued_when"
 required-features = ["ki1"]
 
+[[test]]
+name = "relation_method"
+required-features = ["dt64", "quack"]
+
 [dependencies]
 ogar-from-schema = { path = "../ogar-from-schema", features = ["serde"] }
 ogar-vocab = { path = "../ogar-vocab" }
@@ -57,6 +61,9 @@ lance-graph-r2il = { git = "https://github.com/AdaWorldAPI/lance-graph", branch 
 ogar-r2il = { path = "../ogar-r2il", optional = true }
 
 [dev-dependencies]
+# Stated relations as lanes, for `tests/relation_method.rs`.
+ogar-ro = { path = "../ogar-ro", features = ["dt64"] }
+ogar-obo = { path = "../ogar-obo" }
 # The Knowledge Item reader: `tests/ki_lift_dt64.rs` runs its lifted ActionDefs
 # through the dt64 converter. ogar-from-ki depends on ogar-vocab only: no cycle.
 ogar-from-ki = { path = "../ogar-from-ki" }

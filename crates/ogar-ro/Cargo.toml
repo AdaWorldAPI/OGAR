@@ -11,10 +11,15 @@ description = "Relation Ontology (RO) predicates as a callable ogar-loco Vocabul
 [features]
 default = []
 serde = ["dep:serde", "ogar-loco/serde"]
+# Stated relations as a table a class method reads through DT64 (`table`). Off
+# by default, because it brings lance-graph by git.
+dt64 = ["dep:lance-graph-contract", "dep:lance-graph-dt64"]
 
 [dependencies]
 ogar-loco = { path = "../ogar-loco" }
 ogar-obo = { path = "../ogar-obo" }
 serde = { workspace = true, optional = true }
+lance-graph-contract = { git = "https://github.com/AdaWorldAPI/lance-graph", branch = "main", optional = true }
+lance-graph-dt64 = { git = "https://github.com/AdaWorldAPI/lance-graph", branch = "main", optional = true }
 
 [dev-dependencies]

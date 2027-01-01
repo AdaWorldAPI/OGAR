@@ -78,6 +78,9 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "dt64")]
+pub mod table;
+
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
@@ -160,7 +163,7 @@ relation_palette! {
     0x97 => POSITIVELY_REGULATES,     "positively_regulates",     "RO:0002213";
     0x98 => CAPABLE_OF,               "capable_of",               "RO:0002215";
     0x99 => CAPABLE_OF_PART_OF,       "capable_of_part_of",       "RO:0002216";
-    0x9A => IMMEDIATELY_PRECEDED_BY,  "immediately_preceded_by",  "RO:0002090";
+    0x9A => IMMEDIATELY_PRECEDED_BY,  "immediately_preceded_by",  "RO:0002087";
     0x9B => LOCATED_IN,               "located_in",               "RO:0001025";
     0x9C => HAS_PARTICIPANT,          "has_participant",          "RO:0000057";
     0x9D => DERIVES_FROM,             "derives_from",             "RO:0001000";
@@ -214,6 +217,24 @@ pub const fn by_index(f: FnIndex) -> Option<&'static RelationPredicate> {
     } else {
         None
     }
+}
+
+/// The palette row of a relation as a source states it: by CURIE
+/// (`BFO:0000050`) or by name (`part_of`). `None` for a relation the palette
+/// does not mint.
+///
+/// Two rows answer to their name only, because their CURIE names something
+/// else and is recorded as provenance:
+///
+/// - `is_a` is `rdfs:subClassOf`; `RO:0002331` is `involved_in`.
+/// - `causes_adverse_effect` is narrower than `RO:0003302`, "causes or
+///   contributes to condition".
+#[must_use]
+pub fn by_relation(relation: &str) -> Option<&'static RelationPredicate> {
+    let provenance_only = |f| f == IS_A || f == CAUSES_ADVERSE_EFFECT;
+    RELATIONS
+        .iter()
+        .find(|r| r.name == relation || (r.curie == relation && !provenance_only(r.index)))
 }
 
 /// The `ogar_obo::Predicate` → palette-row crossing — **one home** for the
@@ -417,6 +438,25 @@ mod tests {
                 .unwrap_or_else(|| panic!("{} ({}) does not parse", r.name, r.curie));
             assert_eq!(term.namespace(), ogar_obo::Namespace::Ro, "{}", r.name);
         }
+    }
+
+    #[test]
+    fn a_stated_relation_is_found_by_curie_or_name_but_never_by_a_wider_one() {
+        assert_eq!(by_relation("part_of"), by_relation("BFO:0000050"));
+        assert!(by_relation("part_of").is_some());
+        for (name, wider) in [
+            ("is_a", "RO:0002331"),
+            ("causes_adverse_effect", "RO:0003302"),
+        ] {
+            assert!(by_relation(name).is_some());
+            assert_eq!(by_relation(wider), None, "{wider} is not {name}");
+        }
+        // `RO:0002090` is the inverse, "immediately precedes".
+        assert_eq!(by_relation("RO:0002090"), None);
+        assert_eq!(
+            by_relation("RO:0002087").map(|r| r.name),
+            Some("immediately_preceded_by")
+        );
     }
 
     #[test]
