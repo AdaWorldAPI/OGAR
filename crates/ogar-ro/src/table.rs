@@ -14,11 +14,19 @@
 //! relations come first, in palette order; the others follow in the order of
 //! their names.
 //!
+//! # A position belongs to one vocabulary
+//!
+//! A source that states a new relation moves the positions after it. So the
+//! `relation` field's identity names every relation in position order, and with
+//! it the basis DT64 witnesses at registration. A method registered over other
+//! positions does not bind (`LaneRefusal::SourceBasis`); it is registered anew
+//! as a behaviour of its own. Rows may change freely.
+//!
 //! # Plugging it in
 //!
 //! 1. The consumer's hot plug activates its class through `ogar-vocab`.
-//! 2. Its `ClassView` answers [`fields`] as the reading of the behaviour
-//!    classid.
+//! 2. Its `ClassView` answers the table's [`fields`](RelationTable::fields) as
+//!    the reading of the behaviour classid.
 //! 3. `ogar-action-handler`'s `dt64` converter registers the method: an
 //!    `ActionDef` with a `StateGuard` on the `relation` field.
 //! 4. The guard is bound to this table ([`LaneSource`]) and runs in Quack.
@@ -53,7 +61,7 @@ const FIELDS: [&str; LANES] = [
     "object",
 ];
 
-/// The schema revision of [`fields`].
+/// The schema revision of a table's [`fields`](RelationTable::fields).
 pub const REV: SchemaRev = SchemaRev(1);
 
 /// The row order of a [`RelationTable`].
@@ -62,14 +70,15 @@ pub const ROW_ORDER: CoordSpace = CoordSpace {
     coordinates: 1,
 };
 
-/// The reading of a behaviour over relations: the table's fields in position
-/// order. A consumer's `ClassView` returns them from `lens_fields`.
-#[must_use]
-pub fn fields() -> Vec<FieldRef> {
-    FIELDS
+fn fields_over(relations: &[String]) -> Vec<FieldRef> {
+    let mut fields: Vec<FieldRef> = FIELDS
         .iter()
         .map(|f| FieldRef::new(format!("relation:{f}"), *f))
-        .collect()
+        .collect();
+    // No relation contains a space: each is one token of its source line.
+    fields[usize::from(RELATION)].predicate_iri =
+        format!("relation:relation {}", relations.join(" "));
+    fields
 }
 
 /// Stated relations as five lanes of equal length, one row per relation.
@@ -122,9 +131,9 @@ impl RelationTable {
         rows.dedup();
         RelationTable {
             lanes: core::array::from_fn(|k| rows.iter().map(|r| r[k]).collect()),
+            basis: BasisDigest::of_basis(&fields_over(&relations)),
             relations,
             behaviours: behaviours.to_vec(),
-            basis: BasisDigest::of_basis(&fields()),
             frames: FrameStore::new(FrameRevisions {
                 source: 1,
                 relation_map: 1,
@@ -132,6 +141,14 @@ impl RelationTable {
             }),
             scope,
         }
+    }
+
+    /// The reading of a behaviour over this table: its fields in position
+    /// order. A consumer's `ClassView` returns them from `lens_fields`. The
+    /// `relation` field's identity includes which relation each position is.
+    #[must_use]
+    pub fn fields(&self) -> Vec<FieldRef> {
+        fields_over(&self.relations)
     }
 
     /// The position of a relation, by CURIE or name; what a method's guard

@@ -79,10 +79,9 @@ pub const ENTITY_TYPE_SLAB_OFFSET: usize = layout::OBO_CORE_ROW.entity_type.slab
 /// (`disease::mondo = 0x9101`, HIGH byte = compartment, LOW byte = the
 /// vocabulary's old `0x03` lo byte carried 1:1), and the legacy `0x03NN`
 /// concept stays READABLE ([`Namespace::from_concept_id`] accepts both forms).
-/// PATO and RO deliberately do NOT move: PATO's home is the fusion-or-facet
-/// question (it is a quality axis, not a domain) and RO is the predicate
-/// namespace — neither has a row in the domain table, so both keep their
-/// legacy concept until that is decided.
+/// PATO and RO are not domains and have no row in the domain table: a PATO term
+/// is a quality, fused into the node it describes or a facet of it, and RO is
+/// the predicate namespace. Their few baked term rows keep the legacy concept.
 ///
 /// **The variant ORDER is a wire contract and never re-sorts:** `ns as u8`
 /// (0 MONDO · 1 HP · 2 UBERON · 3 PATO · 4 RO) is the category byte baked
@@ -102,11 +101,11 @@ pub enum Namespace {
     /// upstream authority stays `0x0A`, which is why no `ConceptDomain::0x93`
     /// variant exists (a deliberate hole, pinned by ogar-vocab's own test).
     Uberon,
-    /// PATO — phenotypic quality (`0x0304`, deliberately NOT migrated — see
-    /// the enum doc).
+    /// PATO — phenotypic quality (`0x0304`; not a domain, see the enum
+    /// doc).
     Pato,
-    /// RO — relations ontology (predicate classes; `0x0305`, deliberately NOT
-    /// migrated — see the enum doc). Predicates ride the [`Predicate`] byte
+    /// RO — relations ontology (predicate classes; `0x0305`; not a domain,
+    /// see the enum doc). Predicates ride the [`Predicate`] byte
     /// palette on edges, not as node classids, but RO term nodes are still
     /// baked for completeness.
     Ro,

@@ -14,7 +14,9 @@ use lance_graph_contract::hotplug::HotPlug;
 use lance_graph_contract::ogar_codebook::compose_classid;
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::Scope;
-use lance_graph_dt64::{BindStore, LaneRequest, LaneSource, MethodId, Refusal, RouteAt};
+use lance_graph_dt64::{
+    BindStore, LaneBinding, LaneRefusal, LaneRequest, LaneSource, MethodId, Refusal, RouteAt,
+};
 use lance_graph_mask_risc::{
     Foreign, LaneRef, Out, Planes, Scratch, execute_into, materialize_rows, words_for,
 };
@@ -23,7 +25,7 @@ use lance_graph_quack::{Agg, Cmp, Col, Filter, Query, lower};
 use ogar_action_handler::dt64::{CanonicalClasses, TableOutcome, register_defs_with_arms};
 use ogar_obo::{Namespace, stated_relations};
 use ogar_ro::table::{
-    OBJECT, OBJECT_CLASS, RELATION, REV, ROW_ORDER, RelationTable, SUBJECT, SUBJECT_CLASS, fields,
+    OBJECT, OBJECT_CLASS, RELATION, REV, ROW_ORDER, RelationTable, SUBJECT, SUBJECT_CLASS,
 };
 use ogar_vocab::arm_ledger::ConsumerArms;
 use ogar_vocab::capability_registry::{
@@ -128,7 +130,38 @@ relationship: disease_has_location UBERON:0002048 ! lung
 [Term]
 id: UBERON:0005027
 relationship: part_of UBERON:0000955
+relationship: disease_has_location UBERON:0000178
 "#;
+
+/// Bind the registered method's fields to the table's lanes.
+fn bind(
+    store: &mut BindStore,
+    view: &View,
+    table: &RelationTable,
+) -> Result<LaneBinding, LaneRefusal> {
+    let version = store.route(3, SITES_OF).expect("routed");
+    let reference = store
+        .method_ref(SITES_OF, MethodId(u32::from(ARM)))
+        .expect("bound");
+    let reads = store.admit(&reference).expect("admitted").reads.clone();
+    let frame = table.frames().seal();
+    store.bind_lanes(
+        view,
+        table.frames(),
+        table,
+        LaneRequest {
+            route: RouteAt {
+                position: 3,
+                version,
+            },
+            rev: REV,
+            fields: &reads,
+            frame: &frame,
+            scope: READER,
+            selection: ROW_ORDER,
+        },
+    )
+}
 
 /// The objects of the rows on which the registered method's WHEN holds for one
 /// subject.
@@ -138,29 +171,11 @@ fn objects(
     table: &RelationTable,
     subject: (u32, u32),
 ) -> Vec<u32> {
-    let id = MethodId(u32::from(ARM));
-    let version = store.route(3, SITES_OF).expect("routed");
-    let reference = store.method_ref(SITES_OF, id).expect("bound");
+    let bound = bind(store, view, table).expect("the method's fields bind to the table's lanes");
+    let reference = store
+        .method_ref(SITES_OF, MethodId(u32::from(ARM)))
+        .expect("bound");
     let method = store.admit(&reference).expect("admitted").clone();
-    let frame = table.frames().seal();
-    let bound = store
-        .bind_lanes(
-            view,
-            table.frames(),
-            table,
-            LaneRequest {
-                route: RouteAt {
-                    position: 3,
-                    version,
-                },
-                rev: REV,
-                fields: &method.reads,
-                frame: &frame,
-                scope: READER,
-                selection: ROW_ORDER,
-            },
-        )
-        .expect("the method's fields bind to the table's lanes");
     let lanes: Vec<LaneRef<'_>> = bound
         .borrow_all(store, view, table.frames(), table)
         .expect("checked")
@@ -207,7 +222,8 @@ fn table() -> RelationTable {
 
 #[test]
 fn a_plugged_consumer_method_answers_over_stated_relations() {
-    let (table, view, mut store) = (table(), View(fields()), BindStore::new());
+    let (table, mut store) = (table(), BindStore::new());
+    let view = View(table.fields());
     let at = table.position("disease_has_location").expect("stated");
     let outcome = plug_in(&mut store, &view, &PLUG, sites_of(at)).expect("green");
     let row = outcome.registered().next().expect("registered");
@@ -238,7 +254,8 @@ fn a_plugged_consumer_method_answers_over_stated_relations() {
 /// same way, without a new word.
 #[test]
 fn a_relation_outside_the_palette_needs_no_word() {
-    let (table, view, mut store) = (table(), View(fields()), BindStore::new());
+    let (table, mut store) = (table(), BindStore::new());
+    let view = View(table.fields());
     assert!(ogar_ro::by_relation("disease_has_feature").is_none());
     let at = table.position("disease_has_feature").expect("stated");
     plug_in(&mut store, &view, &PLUG, sites_of(at)).expect("green");
@@ -248,7 +265,8 @@ fn a_relation_outside_the_palette_needs_no_word() {
 
 #[test]
 fn a_plug_that_does_not_cover_its_method_registers_nothing() {
-    let (table, view, mut store) = (table(), View(fields()), BindStore::new());
+    let (table, mut store) = (table(), BindStore::new());
+    let view = View(table.fields());
     let at = table.position("disease_has_location").expect("stated");
     let forgot = HotPlug {
         covered: &PLUG.covered[..4],
@@ -280,4 +298,32 @@ fn a_plug_that_does_not_cover_its_method_registers_nothing() {
             ..
         })
     ));
+}
+
+/// A new relation moves the positions after it. The method registered over the
+/// old positions must not read the new table: its guard would name another
+/// relation. New rows over the same relations are fine.
+#[test]
+fn a_table_with_other_positions_does_not_bind() {
+    let (old, mut store) = (table(), BindStore::new());
+    let view = View(old.fields());
+    let at = old.position("disease_has_feature").expect("stated");
+    plug_in(&mut store, &view, &PLUG, sites_of(at)).expect("green");
+    let rebuilt = |more: &str| {
+        let source = format!("{SOURCE}\n[Term]\nid: MONDO:0000002\nrelationship: {more}\n");
+        RelationTable::new(&stated_relations(&source), 0, &[SITES_OF], READER)
+    };
+
+    let more_rows = rebuilt("disease_has_feature HP:0000001");
+    assert_eq!(more_rows.rows(), old.rows() + 1);
+    assert!(bind(&mut store, &view, &more_rows).is_ok());
+
+    let moved = rebuilt("aaa HP:0000001");
+    assert_eq!(
+        moved.relation(at),
+        Some("aaa"),
+        "the guard's position moved"
+    );
+    let refused = Some(LaneRefusal::SourceBasis { class: SITES_OF });
+    assert_eq!(bind(&mut store, &view, &moved).err(), refused);
 }
