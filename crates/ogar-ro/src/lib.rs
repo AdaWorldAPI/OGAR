@@ -78,6 +78,9 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "dt64")]
+pub mod lens;
+
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
@@ -214,6 +217,19 @@ pub const fn by_index(f: FnIndex) -> Option<&'static RelationPredicate> {
     } else {
         None
     }
+}
+
+/// The palette row of a relation as a source states it: by CURIE
+/// (`BFO:0000050`) or by name (`part_of`). `None` for a relation the palette
+/// does not mint; a caller reports it and never picks a similar one.
+///
+/// `is_a` answers to its name only. It is `rdfs:subClassOf`, and the CURIE its
+/// row carries (`RO:0002331`) is a different relation in RO (`involved_in`).
+#[must_use]
+pub fn by_relation(relation: &str) -> Option<&'static RelationPredicate> {
+    RELATIONS
+        .iter()
+        .find(|r| r.name == relation || (r.index != IS_A && r.curie == relation))
 }
 
 /// The `ogar_obo::Predicate` → palette-row crossing — **one home** for the

@@ -283,6 +283,23 @@ impl Predicate {
         self as u8
     }
 
+    /// The ordinal of a stated relation, by CURIE or by its usual OBO name.
+    /// Everything without an ordinal is [`Predicate::Other`].
+    ///
+    /// The seven ordinals are the byte baked rows already carry; they are kept
+    /// to read those rows and get no new members. The full relation vocabulary
+    /// is `ogar-ro`'s.
+    #[must_use]
+    pub fn from_relation(relation: &str) -> Predicate {
+        match relation {
+            "BFO:0000050" | "part_of" => Predicate::PartOf,
+            "RO:0002200" | "has_phenotype" => Predicate::HasPhenotype,
+            "RO:0004026" | "disease_has_location" => Predicate::HasLocation,
+            "RO:0000086" | "has_quality" => Predicate::HasQuality,
+            _ => Predicate::Other,
+        }
+    }
+
     /// The inverse of [`Predicate::ordinal`]. `0` (reserved / unset) and
     /// anything past the mint is refused, never guessed.
     #[must_use]
@@ -532,20 +549,98 @@ pub struct Triple {
     pub o: TermId,
 }
 
-/// Classify a raw `(subject_ns, object)` edge into an RO [`Predicate`] by the
-/// namespace pair — the robust, measurement-matched mapping (§backbone
-/// convergence): the predicate is implied by which two ontologies an edge
-/// joins, so we never depend on the exact `relationship:` label string.
-fn classify(subj: Namespace, obj: Namespace) -> Predicate {
-    use Namespace::{Hpo, Mondo, Pato, Uberon};
-    match (subj, obj) {
-        (Mondo, Hpo) => Predicate::HasPhenotype,
-        (Mondo, Uberon) => Predicate::HasLocation,
-        (Hpo, Uberon) => Predicate::HasAnatomy,
-        (Hpo, Pato) => Predicate::HasQuality,
-        (Uberon, Uberon) => Predicate::PartOf,
-        _ => Predicate::Other,
+/// One relation as the source states it, before any palette is applied.
+///
+/// This is an input of the bake, not something a baked row carries: a driver
+/// turns [`relation`](Self::relation) into a relation word (`ogar-ro`) once and
+/// keeps the word.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StatedRelation {
+    /// The term the line stands under.
+    pub subject: TermId,
+    /// The relation: its CURIE (`BFO:0000050`) where the document declares one
+    /// for it, else the name as written (`extends_fibers_into`).
+    pub relation: String,
+    /// The term it points at.
+    pub object: TermId,
+}
+
+/// MONDO's "is NOT a subclass of". It denies a relation, so it never becomes an
+/// edge of a row; [`stated_relations`] still reports it.
+pub const EXCLUDED_SUBCLASS: &str = "excluded_subClassOf";
+
+/// Every `relationship:` of the document's live and obsolete `[Term]`s, and the
+/// differentiae of their `intersection_of:` definitions, with the relation as
+/// stated. Both ends must be OBO-core terms.
+///
+/// The genus line of a definition (`intersection_of: <TERM>`, no relation) is
+/// not reported. It says `is_a`, and in MONDO and Uberon all 13,528 of them
+/// already follow from the stated `is_a` lines (measured 2027-01-01).
+#[must_use]
+pub fn stated_relations(text: &str) -> Vec<StatedRelation> {
+    let ids = relation_ids(text);
+    let mut out = Vec::new();
+    let mut in_term = false;
+    let mut cur: Option<TermId> = None;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            in_term = line == "[Term]";
+            cur = None;
+        } else if !in_term {
+            continue;
+        } else if let Some(rest) = line.strip_prefix("id: ") {
+            cur = TermId::parse(rest.trim());
+        } else if let (Some(subject), Some((relation, object))) = (cur, relation_line(line)) {
+            out.push(StatedRelation {
+                subject,
+                relation: (*ids.get(relation).unwrap_or(&relation)).to_string(),
+                object,
+            });
+        }
     }
+    out
+}
+
+/// The document's own names for relations: `[Typedef]` id to the RO, BFO or
+/// BSPO CURIE it declares as `xref:`. One file writes `part_of`, another
+/// `BFO:0000050`; this is what makes them one relation. Used while parsing and
+/// dropped with it.
+fn relation_ids(text: &str) -> std::collections::HashMap<&str, &str> {
+    let mut ids = std::collections::HashMap::new();
+    let mut in_typedef = false;
+    let mut cur: Option<&str> = None;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            in_typedef = line == "[Typedef]";
+            cur = None;
+        } else if !in_typedef {
+            continue;
+        } else if let Some(rest) = line.strip_prefix("id: ") {
+            cur = Some(first_curie(rest));
+        } else if let (Some(name), Some(rest)) = (cur, line.strip_prefix("xref: ")) {
+            let curie = first_curie(rest);
+            if ["RO:", "BFO:", "BSPO:"]
+                .iter()
+                .any(|p| curie.starts_with(p))
+            {
+                ids.entry(name).or_insert(curie);
+            }
+        }
+    }
+    ids
+}
+
+/// The relation and the target of a `relationship:` or `intersection_of:`
+/// line: its first two tokens. Whatever follows (`{source="..."}`, `! label`)
+/// belongs to neither. `None` for any other line, for a definition's genus and
+/// for a target outside the OBO core.
+fn relation_line(line: &str) -> Option<(&str, TermId)> {
+    let rest = line
+        .strip_prefix("relationship: ")
+        .or_else(|| line.strip_prefix("intersection_of: "))?;
+    let mut tokens = rest.split_whitespace();
+    let relation = tokens.next()?;
+    Some((relation, TermId::parse(tokens.next()?)?))
 }
 
 /// Parse one OBO `.obo` document's `[Term]` stanzas into `(id -> node)`.
@@ -553,10 +648,16 @@ fn classify(subj: Namespace, obj: Namespace) -> Predicate {
 /// `intersection_of:` (the logical-definition genus/differentia); every
 /// CURIE outside the OBO core (imported CL / GO / CHEBI / BFO relations …)
 /// is silently skipped — only the five core namespaces are tiled.
+///
+/// An edge's [`Predicate`] is the relation the line states
+/// ([`Predicate::from_relation`]); a relation without an ordinal is
+/// [`Predicate::Other`], never a guess from the two ontologies it joins. The
+/// relation itself is in [`stated_relations`].
 #[must_use]
 pub fn parse_obo(text: &str) -> std::collections::HashMap<TermId, OboNode> {
     use std::collections::HashMap;
     let mut nodes: HashMap<TermId, OboNode> = HashMap::new();
+    let ids = relation_ids(text);
     let mut cur: Option<TermId> = None;
     let mut in_term = false;
     for line in text.lines() {
@@ -586,20 +687,11 @@ pub fn parse_obo(text: &str) -> std::collections::HashMap<TermId, OboNode> {
             if let (Some(sid), Some(t)) = (cur, TermId::parse(first_curie(rest))) {
                 nodes.entry(sid).or_default().is_a.push(t);
             }
-        } else if let Some(rest) = line.strip_prefix("relationship: ") {
-            // `relationship: <REL> <TARGET> ! label` — the target is the LAST
-            // whitespace token before any `!`.
+        } else if let Some((relation, t)) = relation_line(line) {
             if let Some(sid) = cur
-                && let Some(t) = last_curie(rest)
+                && relation != EXCLUDED_SUBCLASS
             {
-                let p = classify(sid.namespace(), t.namespace());
-                nodes.entry(sid).or_default().rel.push((p, t));
-            }
-        } else if let Some(rest) = line.strip_prefix("intersection_of: ") {
-            if let Some(sid) = cur
-                && let Some(t) = last_curie(rest)
-            {
-                let p = classify(sid.namespace(), t.namespace());
+                let p = Predicate::from_relation(ids.get(relation).unwrap_or(&relation));
                 nodes.entry(sid).or_default().rel.push((p, t));
             }
         } else if let Some(rest) = line.strip_prefix("xref: ") {
@@ -633,15 +725,6 @@ fn first_curie(s: &str) -> &str {
         .next()
         .unwrap_or("")
         .trim()
-}
-
-/// Last CURIE-shaped token before any `!` — the object of a `relationship:` /
-/// `intersection_of:` line (the predicate is the earlier token).
-fn last_curie(s: &str) -> Option<TermId> {
-    let head = s.split('!').next().unwrap_or(s);
-    head.split_whitespace()
-        .rfind(|t| t.contains(':'))
-        .and_then(TermId::parse)
 }
 
 // ── bake: nodes+edges → 512-byte rows + SPO triples + stats ────────────────
@@ -1219,6 +1302,80 @@ is_a: MONDO:0005015 ! diabetes mellitus\n";
         // A non-aligned / non-multiple buffer is rejected (loader would fall
         // back to a copy) — the can-it-refuse half.
         assert!(rows_from_le_bytes(&bytes[1..]).is_none());
+    }
+
+    /// Two documents, one relation written two ways, and each shape that used
+    /// to be read wrongly.
+    const STATED: &str = r#"[Term]
+id: UBERON:0000955
+is_a: UBERON:0000062
+intersection_of: UBERON:0000062 ! organ
+intersection_of: part_of UBERON:0001016 ! nervous system
+relationship: part_of UBERON:0000033 {source="FMA:50801"} ! head
+relationship: develops_from UBERON:0006238 ! future brain
+relationship: has_part UBERON:0001869
+
+[Term]
+id: MONDO:0005027
+relationship: disease_has_location UBERON:0000955
+relationship: disease_has_feature HP:0001250
+relationship: excluded_subClassOf MONDO:0000001
+
+[Typedef]
+id: part_of
+xref: BFO:0000050
+
+[Typedef]
+id: develops_from
+xref: RO:0002202
+"#;
+
+    #[test]
+    fn an_edge_carries_the_stated_relation_not_a_guess_from_the_two_ontologies() {
+        let nodes = parse_obo(STATED);
+        let u = |x| n(Namespace::Uberon, x);
+        // Uberon to Uberon used to be `part_of` for all four.
+        assert_eq!(
+            nodes[&u(955)].rel,
+            vec![
+                (Predicate::PartOf, u(1016)),
+                (Predicate::PartOf, u(33)), // the line with a source note
+                (Predicate::Other, u(6238)),
+                (Predicate::Other, u(1869)),
+            ]
+        );
+        // The genus of the definition is no relation; the `is_a` line says it.
+        assert_eq!(nodes[&u(955)].is_a, vec![u(62)]);
+        // `disease_has_feature` is not `has_phenotype`, and a denied subclass
+        // is no edge at all.
+        assert_eq!(
+            nodes[&n(Namespace::Mondo, 5027)].rel,
+            vec![
+                (Predicate::HasLocation, u(955)),
+                (Predicate::Other, n(Namespace::Hpo, 1250)),
+            ]
+        );
+    }
+
+    #[test]
+    fn stated_relations_name_one_relation_one_way() {
+        let got: Vec<(u32, String, u32)> = stated_relations(STATED)
+            .into_iter()
+            .map(|r| (r.subject.num, r.relation, r.object.num))
+            .collect();
+        let want = [
+            (955, "BFO:0000050", 1016),
+            (955, "BFO:0000050", 33),
+            (955, "RO:0002202", 6238),
+            (955, "has_part", 1869), // no Typedef here declares its CURIE
+            (5027, "disease_has_location", 955),
+            (5027, "disease_has_feature", 1250),
+            (5027, EXCLUDED_SUBCLASS, 1),
+        ];
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(want) {
+            assert_eq!((g.0, g.1.as_str(), g.2), w);
+        }
     }
 
     #[test]
