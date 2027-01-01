@@ -25,13 +25,9 @@
 //!
 //! ## What is NOT here
 //!
-//! [`crate::classify`] maps a `(subject_ns, object_ns)` pair to an RO
-//! [`Predicate`](crate::Predicate). That is *semantics between two named
-//! ontologies*, not a per-namespace attribute, so it stays on the enum. A
-//! namespace outside the core classifies as
-//! [`Predicate::Other`](crate::Predicate::Other) — correct for the upper-level
-//! spine ontologies, whose edges are `is_a` skeletons with no cross-ontology
-//! predicate to name.
+//! An edge's relation is not a namespace fact: it is what the source states
+//! ([`Predicate::from_relation`](crate::Predicate::from_relation)), whichever
+//! two namespaces the edge joins.
 
 use crate::TermId;
 
